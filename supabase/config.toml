@@ -1,0 +1,9 @@
+{
+  "$schema": "https://supabase.com/docs/guides/cli/supabase-config-schema",
+  "projects": {
+    "tableside": {
+      "id": "your-project-ref",
+      "orgId": "your-org-id"
+    }
+  }
+}
