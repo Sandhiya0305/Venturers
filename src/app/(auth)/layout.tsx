@@ -1,7 +1,12 @@
+"use client";
+
+import { ErrorHandler } from "@/components/error-handler";
+
 export default function AuthLayout({ children }: { children: React.ReactNode }) {
   return (
-    <div className="min-h-screen flex items-center justify-center bg-gray-50">
+    <>
+      <ErrorHandler />
       {children}
-    </div>
+    </>
   );
 }
