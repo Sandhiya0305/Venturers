@@ -17,8 +17,8 @@ Complete walkthrough to get Tableside running locally.
 ## 1. Clone & Install
 
 ```bash
-git clone <your-repo-url> tableside
-cd tableside
+git clone <your-repo-url> 
+cd project
 npm install
 ```
 

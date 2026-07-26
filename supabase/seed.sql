@@ -1,73 +1,51 @@
--- Tableside Seed Data
--- Run after schema migration
+-- Seed auth users + application users
+-- Run via: Dashboard → SQL Editor
+-- Passwords: testpass123
+-- Safe to re-run (idempotent)
 
--- ============================================================
--- TABLES (10 restaurant tables)
--- ============================================================
+-- 0. Clean previous seed data
+DELETE FROM auth.identities WHERE user_id IN (
+  '11111111-1111-1111-1111-111111111111',
+  '22222222-2222-2222-2222-222222222222',
+  '33333333-3333-3333-3333-333333333333',
+  '44444444-4444-4444-4444-444444444444'
+);
+DELETE FROM auth.users WHERE id IN (
+  '11111111-1111-1111-1111-111111111111',
+  '22222222-2222-2222-2222-222222222222',
+  '33333333-3333-3333-3333-333333333333',
+  '44444444-4444-4444-4444-444444444444'
+);
+DELETE FROM users WHERE id IN (
+  '11111111-1111-1111-1111-111111111111',
+  '22222222-2222-2222-2222-222222222222',
+  '33333333-3333-3333-3333-333333333333',
+  '44444444-4444-4444-4444-444444444444'
+);
 
-INSERT INTO tables (table_number, capacity) VALUES
-  (1, 2),
-  (2, 2),
-  (3, 4),
-  (4, 4),
-  (5, 4),
-  (6, 6),
-  (7, 6),
-  (8, 8),
-  (9, 10),
-  (10, 12);
+-- 1. Insert into auth.users
+INSERT INTO auth.users (
+  instance_id, id, aud, role, email,
+  encrypted_password, email_confirmed_at,
+  raw_user_meta_data, created_at, updated_at
+) VALUES
+  ('00000000-0000-0000-0000-000000000000', '11111111-1111-1111-1111-111111111111', 'authenticated', 'authenticated', 'admin@test.com', '$2b$12$N5enCPvgDiSIEBti53Nju.an0jD05FBBzfkRBlGZagdmpt31dP4BG', NOW(), '{"role": "admin"}'::jsonb, NOW(), NOW()),
+  ('00000000-0000-0000-0000-000000000000', '22222222-2222-2222-2222-222222222222', 'authenticated', 'authenticated', 'staff@test.com', '$2b$12$N5enCPvgDiSIEBti53Nju.an0jD05FBBzfkRBlGZagdmpt31dP4BG', NOW(), '{"role": "staff", "department": "floor"}'::jsonb, NOW(), NOW()),
+  ('00000000-0000-0000-0000-000000000000', '33333333-3333-3333-3333-333333333333', 'authenticated', 'authenticated', 'kitchen@test.com', '$2b$12$N5enCPvgDiSIEBti53Nju.an0jD05FBBzfkRBlGZagdmpt31dP4BG', NOW(), '{"role": "kitchen", "department": "kitchen"}'::jsonb, NOW(), NOW()),
+  ('00000000-0000-0000-0000-000000000000', '44444444-4444-4444-4444-444444444444', 'authenticated', 'authenticated', 'reception@test.com', '$2b$12$N5enCPvgDiSIEBti53Nju.an0jD05FBBzfkRBlGZagdmpt31dP4BG', NOW(), '{"role": "reception", "department": "reception"}'::jsonb, NOW(), NOW());
 
--- ============================================================
--- MENU ITEMS
--- ============================================================
+-- 2. Insert matching auth.identities
+INSERT INTO auth.identities (
+  id, user_id, identity_data, provider, provider_id, last_sign_in_at, created_at, updated_at
+) VALUES
+  ('11111111-1111-1111-1111-111111111111', '11111111-1111-1111-1111-111111111111', '{"sub": "11111111-1111-1111-1111-111111111111", "email": "admin@test.com"}'::jsonb, 'email', '11111111-1111-1111-1111-111111111111', NOW(), NOW(), NOW()),
+  ('22222222-2222-2222-2222-222222222222', '22222222-2222-2222-2222-222222222222', '{"sub": "22222222-2222-2222-2222-222222222222", "email": "staff@test.com"}'::jsonb, 'email', '22222222-2222-2222-2222-222222222222', NOW(), NOW(), NOW()),
+  ('33333333-3333-3333-3333-333333333333', '33333333-3333-3333-3333-333333333333', '{"sub": "33333333-3333-3333-3333-333333333333", "email": "kitchen@test.com"}'::jsonb, 'email', '33333333-3333-3333-3333-333333333333', NOW(), NOW(), NOW()),
+  ('44444444-4444-4444-4444-444444444444', '44444444-4444-4444-4444-444444444444', '{"sub": "44444444-4444-4444-4444-444444444444", "email": "reception@test.com"}'::jsonb, 'email', '44444444-4444-4444-4444-444444444444', NOW(), NOW(), NOW());
 
--- Starters
-INSERT INTO menu_items (name, description, price, category, prep_time_minutes, is_available) VALUES
-  ('Bruschetta', 'Toasted bread with tomatoes, garlic, and basil', 8.99, 'starters', 10, true),
-  ('Calamari', 'Crispy fried squid with marinara sauce', 12.99, 'starters', 12, true),
-  ('Spring Rolls', 'Vegetable spring rolls with sweet chili sauce', 7.99, 'starters', 8, true),
-  ('Soup of the Day', 'Chef''s daily selection', 6.99, 'starters', 5, true),
-  ('Greek Salad', 'Fresh tomatoes, cucumber, feta, olives', 9.99, 'starters', 8, true);
-
--- Mains
-INSERT INTO menu_items (name, description, price, category, prep_time_minutes, is_available) VALUES
-  ('Grilled Salmon', 'Atlantic salmon with lemon butter sauce', 24.99, 'mains', 20, true),
-  ('Chicken Parmesan', 'Breaded chicken with marinara and mozzarella', 18.99, 'mains', 22, true),
-  ('Beef Steak', 'Ribeye steak with roasted vegetables', 29.99, 'mains', 25, true),
-  ('Pasta Carbonara', 'Classic Italian pasta with pancetta', 16.99, 'mains', 15, true),
-  ('Mushroom Risotto', 'Creamy arborio rice with wild mushrooms', 15.99, 'mains', 18, true),
-  ('Fish & Chips', 'Beer-battered cod with hand-cut chips', 17.99, 'mains', 18, true),
-  ('Lamb Chops', 'Herb-crusted lamb with mint sauce', 26.99, 'mains', 24, true);
-
--- Desserts
-INSERT INTO menu_items (name, description, price, category, prep_time_minutes, is_available) VALUES
-  ('Tiramisu', 'Classic Italian coffee-flavored dessert', 9.99, 'desserts', 5, true),
-  ('Chocolate Cake', 'Rich dark chocolate layer cake', 8.99, 'desserts', 5, true),
-  ('Cheesecake', 'New York style with berry compote', 8.99, 'desserts', 5, true),
-  ('Ice Cream Sundae', 'Three scoops with toppings', 7.99, 'desserts', 5, true);
-
--- Drinks
-INSERT INTO menu_items (name, description, price, category, prep_time_minutes, is_available) VALUES
-  ('Fresh Lemonade', 'Freshly squeezed with mint', 4.99, 'drinks', 3, true),
-  ('Iced Tea', 'House-brewed black tea', 3.99, 'drinks', 2, true),
-  ('Espresso', 'Double shot Italian espresso', 3.99, 'drinks', 3, true),
-  ('Sparkling Water', 'San Pellegrino 500ml', 4.99, 'drinks', 1, true),
-  ('Orange Juice', 'Freshly squeezed', 5.99, 'drinks', 3, true);
-
--- ============================================================
--- NOTE: Admin account must be created via Supabase Auth UI
--- or by signing up and then updating the user metadata:
---
--- UPDATE auth.users
--- SET raw_user_meta_data = jsonb_build_object(
---   'role', 'admin',
---   'name', 'Admin'
--- )
--- WHERE email = 'admin@tableside.app';
---
--- Then create the corresponding record in the public users table:
--- INSERT INTO users (id, email, name, role)
--- SELECT id, email, raw_user_meta_data->>'name', 'admin'
--- FROM auth.users
--- WHERE email = 'admin@tableside.app';
--- ============================================================
+-- 3. Seed the application users table
+INSERT INTO users (id, email, name, role, department) VALUES
+  ('11111111-1111-1111-1111-111111111111', 'admin@test.com', 'Test Admin', 'admin', NULL),
+  ('22222222-2222-2222-2222-222222222222', 'staff@test.com', 'Test Staff', 'staff', 'floor'),
+  ('33333333-3333-3333-3333-333333333333', 'kitchen@test.com', 'Test Kitchen', 'kitchen', 'kitchen'),
+  ('44444444-4444-4444-4444-444444444444', 'reception@test.com', 'Test Reception', 'reception', 'reception');

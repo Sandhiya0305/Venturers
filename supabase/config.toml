@@ -1,9 +1,58 @@
-{
-  "$schema": "https://supabase.com/docs/guides/cli/supabase-config-schema",
-  "projects": {
-    "tableside": {
-      "id": "your-project-ref",
-      "orgId": "your-org-id"
-    }
-  }
-}
+# supabase/config.toml
+
+# The unique identifier for your remote Supabase project.
+# Find this in your Supabase project settings URL (e.g., ://supabase.com)
+project_id = "env(SUPABASE_PROJECT_ID)"
+
+[api]
+enabled = true
+port = 54321
+schemas = ["public", "graphql_public"]
+extra_search_path = ["public", "extensions"]
+max_rows = 1000
+
+[db]
+port = 54322
+shadow_port = 54320
+major_version = 15
+
+[db.pooler]
+enabled = false
+port = 54329
+pool_size = 20
+
+[studio]
+enabled = true
+port = 54323
+
+[auth]
+enabled = true
+site_url = "http://localhost:3000"
+additional_redirect_urls = ["https://localhost:3000"]
+jwt_expiry = 3600
+enable_signup = true
+
+[auth.email]
+enable_signup = true
+double_confirm_changes = true
+enable_confirmations = false
+
+[auth.sms]
+enable_signup = true
+enable_confirmations = false
+
+[storage]
+enabled = true
+file_size_limit = "50MB"
+
+[analytics]
+enabled = false
+port = 54327
+
+[edge_functions]
+enabled = true
+port = 54321
+
+# Configuration for managing your specific 'tableside' project environment
+[projects.venturers]
+id = "env(SUPABASE_PROJECT_ID)"

@@ -1,14 +1,13 @@
 "use client";
 
-import { useState, useEffect } from "react";
+import { useState, useEffect, useCallback } from "react";
 import { createClient } from "@/lib/supabase/client";
 import type { MenuItem } from "@/lib/types";
-import { Plus, Pencil, Trash2, Check, X } from "lucide-react";
+import { Plus, Trash2, Check, X } from "lucide-react";
 
 export default function AdminMenuPage() {
   const [items, setItems] = useState<MenuItem[]>([]);
   const [loading, setLoading] = useState(true);
-  const [editingId, setEditingId] = useState<string | null>(null);
   const [showAdd, setShowAdd] = useState(false);
   const [form, setForm] = useState({
     name: "",
@@ -19,11 +18,7 @@ export default function AdminMenuPage() {
   });
   const supabase = createClient();
 
-  useEffect(() => {
-    fetchItems();
-  }, []);
-
-  async function fetchItems() {
+  const fetchItems = useCallback(async () => {
     const { data } = await supabase
       .from("menu_items")
       .select("*")
@@ -31,7 +26,11 @@ export default function AdminMenuPage() {
       .order("name");
     setItems(data ?? []);
     setLoading(false);
-  }
+  }, [supabase]);
+
+  useEffect(() => {
+    fetchItems();
+  }, [fetchItems]);
 
   async function handleAdd(e: React.FormEvent) {
     e.preventDefault();

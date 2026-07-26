@@ -1,14 +1,17 @@
 "use client";
 
-import { useState, useEffect } from "react";
+import { useState, useEffect, useCallback } from "react";
 import { createClient } from "@/lib/supabase/client";
 import type { Order, OrderItem, Table, Session } from "@/lib/types";
 import { cn } from "@/lib/utils";
 import { ChefHat, Clock, CheckCircle, ArrowRight } from "lucide-react";
 
 interface OrderWithDetails extends Order {
-  order_items?: (OrderItem & { menu_item?: { name: string; prep_time_minutes: number } })[];
-  session?: Session & { table?: Table };
+  order_items?: (OrderItem & {
+    menu_items?: { name: string; prep_time_minutes: number };
+    menu_item?: { name: string; prep_time_minutes: number };
+  })[];
+  session?: Session & { tables?: Table; table?: Table };
 }
 
 type KanbanColumn = {
@@ -44,16 +47,7 @@ export default function KitchenPage() {
   const [loading, setLoading] = useState(true);
   const supabase = createClient();
 
-  useEffect(() => {
-    fetchData();
-    const channel = supabase
-      .channel("kitchen-realtime")
-      .on("postgres_changes", { event: "*", schema: "public", table: "orders" }, () => fetchData())
-      .subscribe();
-    return () => { supabase.removeChannel(channel); };
-  }, []);
-
-  async function fetchData() {
+  const fetchData = useCallback(async () => {
     const { data: ordersData } = await supabase
       .from("orders")
       .select("*, order_items(*, menu_items(*))")
@@ -61,6 +55,7 @@ export default function KitchenPage() {
       .order("created_at");
 
     if (!ordersData) {
+      setOrders([]);
       setLoading(false);
       return;
     }
@@ -71,14 +66,31 @@ export default function KitchenPage() {
           .from("sessions")
           .select("*, tables(*)")
           .eq("id", order.session_id)
-          .single();
-        return { ...order, session };
+          .maybeSingle();
+        
+        const items = order.order_items?.map((item: any) => ({
+          ...item,
+          menu_item: item.menu_items ?? item.menu_item,
+        }));
+
+        return { ...order, order_items: items, session };
       })
     );
 
     setOrders(ordersWithDetails);
     setLoading(false);
-  }
+  }, [supabase]);
+
+  useEffect(() => {
+    fetchData();
+    const channel = supabase
+      .channel("kitchen-realtime")
+      .on("postgres_changes", { event: "*", schema: "public", table: "orders" }, () => fetchData())
+      .subscribe();
+    return () => {
+      supabase.removeChannel(channel);
+    };
+  }, [fetchData, supabase]);
 
   async function acceptOrder(orderId: string) {
     await supabase
@@ -97,7 +109,7 @@ export default function KitchenPage() {
   }
 
   function getTableNumber(order: OrderWithDetails): string {
-    const table = order.session?.tables;
+    const table = order.session?.tables ?? order.session?.table;
     if (Array.isArray(table)) return `T${table[0]?.table_number ?? "?"}`;
     if (table && "table_number" in table) return `T${(table as Table).table_number}`;
     return "T?";
@@ -180,7 +192,7 @@ export default function KitchenPage() {
                           onClick={() => markReady(order.id)}
                           className="w-full flex items-center justify-center gap-1 rounded-md bg-green-600 px-3 py-1.5 text-xs font-medium text-white hover:bg-green-700"
                         >
-                          Mark Ready <CheckCircle className="h-3 w-3" />
+                          Mark Ready <CheckCircle className="h-4 w-4" />
                         </button>
                       )}
                     </div>

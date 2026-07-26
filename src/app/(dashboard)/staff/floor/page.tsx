@@ -1,14 +1,14 @@
 "use client";
 
-import { useState, useEffect } from "react";
+import { useState, useEffect, useCallback } from "react";
 import { createClient } from "@/lib/supabase/client";
 import type { Table, Session, Order, OrderItem } from "@/lib/types";
 import { cn } from "@/lib/utils";
 import { Clock, CheckCircle, UtensilsCrossed } from "lucide-react";
 
 interface TableWithOrders extends Table {
-  session?: Session;
-  orders?: (Order & { order_items?: OrderItem[] })[];
+  session?: Session | null;
+  orders?: (Order & { order_items?: (OrderItem & { menu_item?: { name: string } })[] })[];
 }
 
 export default function StaffFloorPage() {
@@ -16,17 +16,7 @@ export default function StaffFloorPage() {
   const [loading, setLoading] = useState(true);
   const supabase = createClient();
 
-  useEffect(() => {
-    fetchData();
-    const channel = supabase
-      .channel("staff-realtime")
-      .on("postgres_changes", { event: "*", schema: "public", table: "orders" }, () => fetchData())
-      .on("postgres_changes", { event: "*", schema: "public", table: "sessions" }, () => fetchData())
-      .subscribe();
-    return () => { supabase.removeChannel(channel); };
-  }, []);
-
-  async function fetchData() {
+  const fetchData = useCallback(async () => {
     const { data: tablesData } = await supabase
       .from("tables")
       .select("*")
@@ -34,6 +24,7 @@ export default function StaffFloorPage() {
       .order("table_number");
 
     if (!tablesData) {
+      setTables([]);
       setLoading(false);
       return;
     }
@@ -45,16 +36,23 @@ export default function StaffFloorPage() {
           .select("*")
           .eq("table_id", table.id)
           .eq("status", "active")
-          .single();
+          .maybeSingle();
 
-        let orders: (Order & { order_items?: OrderItem[] })[] = [];
+        let orders: (Order & { order_items?: (OrderItem & { menu_item?: { name: string } })[] })[] = [];
         if (session) {
           const { data: ordersData } = await supabase
             .from("orders")
             .select("*, order_items(*, menu_items(*))")
             .eq("session_id", session.id)
             .order("created_at", { ascending: false });
-          orders = ordersData ?? [];
+
+          orders = (ordersData ?? []).map((ord: any) => ({
+            ...ord,
+            order_items: ord.order_items?.map((item: any) => ({
+              ...item,
+              menu_item: item.menu_items ?? item.menu_item,
+            })),
+          }));
         }
 
         return { ...table, session, orders };
@@ -63,7 +61,19 @@ export default function StaffFloorPage() {
 
     setTables(tablesWithDetails);
     setLoading(false);
-  }
+  }, [supabase]);
+
+  useEffect(() => {
+    fetchData();
+    const channel = supabase
+      .channel("staff-realtime")
+      .on("postgres_changes", { event: "*", schema: "public", table: "orders" }, () => fetchData())
+      .on("postgres_changes", { event: "*", schema: "public", table: "sessions" }, () => fetchData())
+      .subscribe();
+    return () => {
+      supabase.removeChannel(channel);
+    };
+  }, [fetchData, supabase]);
 
   async function markServed(orderId: string) {
     await supabase
@@ -74,50 +84,47 @@ export default function StaffFloorPage() {
   }
 
   if (loading) {
-    return <div className="text-muted-foreground">Loading tables...</div>;
+    return <div className="text-muted-foreground">Loading floor status...</div>;
   }
 
   return (
     <div className="space-y-6">
       <div>
-        <h2 className="text-2xl font-bold tracking-tight">My Tables</h2>
+        <h2 className="text-2xl font-bold tracking-tight">Floor Overview</h2>
         <p className="text-muted-foreground">
-          Active tables with live orders.
+          Monitor occupied tables and deliver ready orders.
         </p>
       </div>
 
       {tables.length === 0 ? (
-        <div className="rounded-lg border bg-card p-12 text-center shadow-sm">
-          <UtensilsCrossed className="h-12 w-12 mx-auto text-muted-foreground mb-4" />
-          <p className="text-muted-foreground">No active tables right now.</p>
+        <div className="rounded-lg border bg-card p-12 text-center text-muted-foreground">
+          <UtensilsCrossed className="h-12 w-12 mx-auto mb-3 text-muted-foreground/50" />
+          <p className="font-medium text-foreground">No active tables</p>
+          <p className="text-sm mt-1">Occupied tables will appear here once guests start sessions.</p>
         </div>
       ) : (
-        <div className="grid gap-4 lg:grid-cols-2">
+        <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
           {tables.map((table) => (
-            <div
-              key={table.id}
-              className="rounded-lg border bg-card p-4 shadow-sm"
-            >
-              <div className="flex items-center justify-between mb-3">
+            <div key={table.id} className="rounded-lg border bg-card p-4 shadow-sm space-y-3">
+              <div className="flex items-center justify-between border-b pb-3">
                 <div>
-                  <p className="text-lg font-bold">Table {table.table_number}</p>
+                  <h3 className="font-bold text-lg">Table {table.table_number}</h3>
                   {table.session && (
-                    <p className="text-sm text-muted-foreground">
-                      {table.session.guest_name} · Party of {table.session.party_size} · Since{" "}
-                      {new Date(table.session.started_at).toLocaleTimeString()}
+                    <p className="text-xs text-muted-foreground">
+                      {table.session.guest_name} ({table.session.party_size} guests)
                     </p>
                   )}
                 </div>
+                <span className="rounded-full bg-blue-100 px-2.5 py-0.5 text-xs font-medium text-blue-800">
+                  Occupied
+                </span>
               </div>
 
               {table.orders && table.orders.length > 0 ? (
                 <div className="space-y-2">
                   {table.orders.map((order) => (
-                    <div
-                      key={order.id}
-                      className="rounded-md bg-muted p-3"
-                    >
-                      <div className="flex items-center justify-between mb-2">
+                    <div key={order.id} className="rounded-md bg-muted p-3 space-y-2">
+                      <div className="flex items-center justify-between">
                         <div className="flex items-center gap-2">
                           <span
                             className={cn(
@@ -140,13 +147,14 @@ export default function StaffFloorPage() {
                         {order.status === "ready" && (
                           <button
                             onClick={() => markServed(order.id)}
-                            className="rounded-md bg-green-600 px-2 py-1 text-xs font-medium text-white hover:bg-green-700"
+                            className="rounded-md bg-green-600 px-2.5 py-1 text-xs font-medium text-white hover:bg-green-700 transition-colors"
                           >
                             Mark Served
                           </button>
                         )}
                       </div>
-                      {order.order_items && (
+
+                      {order.order_items && order.order_items.length > 0 && (
                         <div className="text-sm space-y-1">
                           {order.order_items.map((item) => (
                             <p key={item.id}>
@@ -162,7 +170,7 @@ export default function StaffFloorPage() {
                   ))}
                 </div>
               ) : (
-                <p className="text-sm text-muted-foreground">No orders yet.</p>
+                <p className="text-sm text-muted-foreground">No orders placed yet.</p>
               )}
             </div>
           ))}

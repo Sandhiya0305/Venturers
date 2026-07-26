@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect, use } from "react";
+import { useState, useEffect, useCallback, use } from "react";
 import { createClient } from "@/lib/supabase/client";
 import type { Table, Session } from "@/lib/types";
 import { useRouter } from "next/navigation";
@@ -18,16 +18,12 @@ export default function TableEntryPage({ params }: { params: Promise<{ token: st
   const router = useRouter();
   const supabase = createClient();
 
-  useEffect(() => {
-    resolveTable();
-  }, []);
-
-  async function resolveTable() {
+  const resolveTable = useCallback(async () => {
     const { data: tableData, error: tableError } = await supabase
       .from("tables")
       .select("*")
       .eq("qr_token", token)
-      .single();
+      .maybeSingle();
 
     if (tableError || !tableData) {
       setError("Invalid QR code. Please scan again.");
@@ -43,14 +39,18 @@ export default function TableEntryPage({ params }: { params: Promise<{ token: st
       .select("*")
       .eq("table_id", tableData.id)
       .eq("status", "active")
-      .single();
+      .maybeSingle();
 
     if (sessionData) {
       setExistingSession(sessionData);
     }
 
     setLoading(false);
-  }
+  }, [supabase, token]);
+
+  useEffect(() => {
+    resolveTable();
+  }, [resolveTable]);
 
   async function joinSession(e: React.FormEvent) {
     e.preventDefault();

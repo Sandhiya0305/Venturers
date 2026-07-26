@@ -1,10 +1,10 @@
 "use client";
 
-import { useState, useEffect, use } from "react";
+import { useState, useEffect, useCallback, use } from "react";
 import { createClient } from "@/lib/supabase/client";
-import type { MenuItem, OrderItem } from "@/lib/types";
+import type { MenuItem } from "@/lib/types";
 import { useRouter } from "next/navigation";
-import { ShoppingCart, Plus, Minus, Send, MessageCircle } from "lucide-react";
+import { ShoppingCart, Plus, Minus, Send } from "lucide-react";
 
 interface CartItem {
   menu_item: MenuItem;
@@ -27,19 +27,10 @@ export default function CustomerMenuPage({ params }: { params: Promise<{ token: 
   const [ordering, setOrdering] = useState(false);
   const [showCart, setShowCart] = useState(false);
   const [sessionData, setSessionData] = useState<SessionData | null>(null);
-  const [showChat, setShowChat] = useState(false);
   const router = useRouter();
   const supabase = createClient();
 
-  useEffect(() => {
-    const stored = localStorage.getItem("tableside_session");
-    if (stored) {
-      setSessionData(JSON.parse(stored));
-    }
-    fetchItems();
-  }, []);
-
-  async function fetchItems() {
+  const fetchItems = useCallback(async () => {
     const { data } = await supabase
       .from("menu_items")
       .select("*")
@@ -48,7 +39,15 @@ export default function CustomerMenuPage({ params }: { params: Promise<{ token: 
       .order("name");
     setItems(data ?? []);
     setLoading(false);
-  }
+  }, [supabase]);
+
+  useEffect(() => {
+    const stored = localStorage.getItem("tableside_session");
+    if (stored) {
+      setSessionData(JSON.parse(stored));
+    }
+    fetchItems();
+  }, [fetchItems]);
 
   function addToCart(item: MenuItem) {
     setCart((prev) => {
@@ -108,6 +107,7 @@ export default function CustomerMenuPage({ params }: { params: Promise<{ token: 
     setCart([]);
     setShowCart(false);
     setOrdering(false);
+    router.push(`/t/${token}/track`);
   }
 
   const cartTotal = cart.reduce(
@@ -310,25 +310,6 @@ export default function CustomerMenuPage({ params }: { params: Promise<{ token: 
                 </button>
               </>
             )}
-          </div>
-        </div>
-      )}
-
-      {/* Chatbot widget placeholder */}
-      <button
-        onClick={() => setShowChat(!showChat)}
-        className="fixed bottom-6 right-6 h-14 w-14 rounded-full bg-primary text-primary-foreground shadow-lg flex items-center justify-center hover:bg-primary/90 z-40"
-      >
-        <MessageCircle className="h-6 w-6" />
-      </button>
-      {showChat && (
-        <div className="fixed bottom-24 right-6 w-80 rounded-lg border bg-card shadow-xl p-4 z-40">
-          <h3 className="font-semibold mb-2">Menu Assistant</h3>
-          <p className="text-sm text-muted-foreground">
-            Ask me about dietary info, prep times, or recommendations!
-          </p>
-          <div className="mt-3 h-32 bg-muted rounded-md flex items-center justify-center text-xs text-muted-foreground">
-            Chatbot placeholder
           </div>
         </div>
       )}

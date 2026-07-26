@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect, use } from "react";
+import { useState, useEffect, useCallback, use } from "react";
 import { createClient } from "@/lib/supabase/client";
 import type { Order, OrderItem, MenuItem } from "@/lib/types";
 import { useRouter } from "next/navigation";
@@ -43,6 +43,25 @@ export default function CustomerTrackPage({ params }: { params: Promise<{ token:
   const router = useRouter();
   const supabase = createClient();
 
+  const fetchOrders = useCallback(async (sessionId: string) => {
+    const { data } = await supabase
+      .from("orders")
+      .select("*, order_items(*, menu_items(*))")
+      .eq("session_id", sessionId)
+      .order("created_at", { ascending: false });
+
+    const normalized = (data ?? []).map((ord: any) => ({
+      ...ord,
+      order_items: ord.order_items?.map((item: any) => ({
+        ...item,
+        menu_item: item.menu_items ?? item.menu_item,
+      })),
+    }));
+
+    setOrders(normalized);
+    setLoading(false);
+  }, [supabase]);
+
   useEffect(() => {
     const stored = localStorage.getItem("tableside_session");
     if (stored) {
@@ -52,17 +71,7 @@ export default function CustomerTrackPage({ params }: { params: Promise<{ token:
     } else {
       setLoading(false);
     }
-  }, []);
-
-  async function fetchOrders(sessionId: string) {
-    const { data } = await supabase
-      .from("orders")
-      .select("*, order_items(*, menu_items(*))")
-      .eq("session_id", sessionId)
-      .order("created_at", { ascending: false });
-    setOrders(data ?? []);
-    setLoading(false);
-  }
+  }, [fetchOrders]);
 
   useEffect(() => {
     if (!sessionData) return;
@@ -75,7 +84,7 @@ export default function CustomerTrackPage({ params }: { params: Promise<{ token:
       )
       .subscribe();
     return () => { supabase.removeChannel(channel); };
-  }, [sessionData]);
+  }, [sessionData, fetchOrders]);
 
   if (loading) {
     return (

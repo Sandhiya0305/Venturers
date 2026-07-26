@@ -28,3 +28,22 @@ npm-debug.log*
 # typescript
 *.tsbuildinfo
 next-env.d.ts
+
+# logs
+*.log
+
+# backup files
+*_backup.*
+*~
+
+# ide
+.vscode/
+.idea/
+
+# temp files
+*.tmp
+*.temp
+
+# os specific
+.DS_Store
+Thumbs.db

@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect, use } from "react";
+import { useState, useEffect, use, useCallback } from "react";
 import { createClient } from "@/lib/supabase/client";
 import type { Order, OrderItem, MenuItem, Bill } from "@/lib/types";
 import { useRouter } from "next/navigation";
@@ -30,18 +30,7 @@ export default function CustomerBillPage({ params }: { params: Promise<{ token: 
   const router = useRouter();
   const supabase = createClient();
 
-  useEffect(() => {
-    const stored = localStorage.getItem("tableside_session");
-    if (stored) {
-      const data: SessionData = JSON.parse(stored);
-      setSessionData(data);
-      fetchData(data.sessionId);
-    } else {
-      setLoading(false);
-    }
-  }, []);
-
-  async function fetchData(sessionId: string) {
+  const fetchData = useCallback(async (sessionId: string) => {
     const [ordersRes, billRes] = await Promise.all([
       supabase
         .from("orders")
@@ -52,12 +41,32 @@ export default function CustomerBillPage({ params }: { params: Promise<{ token: 
         .from("bills")
         .select("*")
         .eq("session_id", sessionId)
-        .single(),
+        .maybeSingle(),
     ]);
-    setOrders(ordersRes.data ?? []);
+
+    const normalizedOrders = (ordersRes.data ?? []).map((ord: any) => ({
+      ...ord,
+      order_items: ord.order_items?.map((item: any) => ({
+        ...item,
+        menu_item: item.menu_items ?? item.menu_item,
+      })),
+    }));
+
+    setOrders(normalizedOrders);
     setBill(billRes.data);
     setLoading(false);
-  }
+  }, [supabase]);
+
+  useEffect(() => {
+    const stored = localStorage.getItem("tableside_session");
+    if (stored) {
+      const data: SessionData = JSON.parse(stored);
+      setSessionData(data);
+      fetchData(data.sessionId);
+    } else {
+      setLoading(false);
+    }
+  }, [fetchData]);
 
   const allItems = orders.flatMap((o) => o.order_items ?? []);
   const total = allItems.reduce(
@@ -67,9 +76,9 @@ export default function CustomerBillPage({ params }: { params: Promise<{ token: 
 
   const splitTotal =
     splitMode === "even"
-      ? total / splitCount
+      ? total / Math.max(1, splitCount)
       : allItems
-          .filter((item) => selectedDishes.includes(item.menu_item_id))
+          .filter((item) => selectedDishes.includes(item.id))
           .reduce(
             (sum, item) => sum + (item.menu_item?.price ?? 0) * item.quantity,
             0
@@ -274,7 +283,7 @@ export default function CustomerBillPage({ params }: { params: Promise<{ token: 
                   key={item.id}
                   onClick={() => toggleDish(item.id)}
                   className={`w-full flex items-center justify-between rounded-md p-2 text-sm ${
-                    selectedDishes.includes(item.menu_item_id)
+                    selectedDishes.includes(item.id)
                       ? "bg-primary/10 border border-primary"
                       : "bg-muted"
                   }`}

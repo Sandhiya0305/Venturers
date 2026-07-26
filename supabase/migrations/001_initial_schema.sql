@@ -1,15 +1,12 @@
 -- Tableside Database Schema
 -- Run this in Supabase SQL Editor or via `supabase db push`
 
--- Enable UUID generation
-CREATE EXTENSION IF NOT EXISTS "uuid-ossp";
-
 -- ============================================================
 -- TABLES
 -- ============================================================
 
 CREATE TABLE IF NOT EXISTS users (
-  id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
   email TEXT UNIQUE NOT NULL,
   name TEXT NOT NULL,
   role TEXT NOT NULL CHECK (role IN ('reception', 'staff', 'kitchen', 'admin')),
@@ -21,17 +18,17 @@ CREATE TABLE IF NOT EXISTS users (
 );
 
 CREATE TABLE IF NOT EXISTS tables (
-  id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
   table_number INTEGER UNIQUE NOT NULL,
   capacity INTEGER NOT NULL DEFAULT 4,
   booking_status TEXT NOT NULL DEFAULT 'available' CHECK (booking_status IN ('available', 'occupied', 'reserved')),
   housekeeping TEXT NOT NULL DEFAULT 'clean' CHECK (housekeeping IN ('clean', 'needs_cleaning')),
   qr_code_url TEXT,
-  qr_token UUID DEFAULT uuid_generate_v4() UNIQUE NOT NULL
+  qr_token UUID DEFAULT gen_random_uuid() UNIQUE NOT NULL
 );
 
 CREATE TABLE IF NOT EXISTS sessions (
-  id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
   table_id UUID NOT NULL REFERENCES tables(id),
   guest_name TEXT NOT NULL,
   phone TEXT,
@@ -42,7 +39,7 @@ CREATE TABLE IF NOT EXISTS sessions (
 );
 
 CREATE TABLE IF NOT EXISTS reservations (
-  id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
   table_id UUID NOT NULL REFERENCES tables(id),
   guest_name TEXT NOT NULL,
   phone TEXT NOT NULL,
@@ -52,7 +49,7 @@ CREATE TABLE IF NOT EXISTS reservations (
 );
 
 CREATE TABLE IF NOT EXISTS menu_items (
-  id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
   name TEXT NOT NULL,
   description TEXT DEFAULT '',
   price NUMERIC(10,2) NOT NULL,
@@ -63,14 +60,14 @@ CREATE TABLE IF NOT EXISTS menu_items (
 );
 
 CREATE TABLE IF NOT EXISTS orders (
-  id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
   session_id UUID NOT NULL REFERENCES sessions(id),
   status TEXT NOT NULL DEFAULT 'placed' CHECK (status IN ('placed', 'accepted', 'preparing', 'ready', 'served', 'closed')),
   created_at TIMESTAMPTZ DEFAULT NOW()
 );
 
 CREATE TABLE IF NOT EXISTS order_items (
-  id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
   order_id UUID NOT NULL REFERENCES orders(id) ON DELETE CASCADE,
   menu_item_id UUID NOT NULL REFERENCES menu_items(id),
   quantity INTEGER NOT NULL DEFAULT 1,
@@ -78,7 +75,7 @@ CREATE TABLE IF NOT EXISTS order_items (
 );
 
 CREATE TABLE IF NOT EXISTS bills (
-  id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
   session_id UUID NOT NULL REFERENCES sessions(id),
   split_mode TEXT NOT NULL DEFAULT 'even' CHECK (split_mode IN ('even', 'by_dish')),
   total NUMERIC(10,2) NOT NULL,
@@ -88,7 +85,7 @@ CREATE TABLE IF NOT EXISTS bills (
 );
 
 CREATE TABLE IF NOT EXISTS reviews (
-  id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
   session_id UUID NOT NULL REFERENCES sessions(id),
   food_rating INTEGER NOT NULL CHECK (food_rating BETWEEN 1 AND 5),
   staff_rating INTEGER NOT NULL CHECK (staff_rating BETWEEN 1 AND 5),
@@ -98,7 +95,7 @@ CREATE TABLE IF NOT EXISTS reviews (
 );
 
 CREATE TABLE IF NOT EXISTS staff_attendance (
-  id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
   staff_id UUID NOT NULL REFERENCES users(id),
   date DATE NOT NULL DEFAULT CURRENT_DATE,
   check_in TIMESTAMPTZ DEFAULT NOW(),
@@ -106,7 +103,7 @@ CREATE TABLE IF NOT EXISTS staff_attendance (
 );
 
 CREATE TABLE IF NOT EXISTS kpi_snapshots (
-  id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
   date DATE NOT NULL DEFAULT CURRENT_DATE,
   revenue NUMERIC(10,2) DEFAULT 0,
   occupancy_rate NUMERIC(5,2) DEFAULT 0,
@@ -115,7 +112,7 @@ CREATE TABLE IF NOT EXISTS kpi_snapshots (
 );
 
 CREATE TABLE IF NOT EXISTS ai_predictions (
-  id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
   date DATE NOT NULL DEFAULT CURRENT_DATE,
   predicted_high_demand_items JSONB DEFAULT '[]',
   restock_list JSONB DEFAULT '[]',

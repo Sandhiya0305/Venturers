@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect } from "react";
+import { useState, useEffect, useCallback } from "react";
 import { createClient } from "@/lib/supabase/client";
 import type { Table, Session } from "@/lib/types";
 import { cn } from "@/lib/utils";
@@ -11,6 +11,16 @@ export default function ReceptionPage() {
   const [loading, setLoading] = useState(true);
   const supabase = createClient();
 
+  const fetchData = useCallback(async () => {
+    const [tablesRes, sessionsRes] = await Promise.all([
+      supabase.from("tables").select("*").order("table_number"),
+      supabase.from("sessions").select("*").eq("status", "active"),
+    ]);
+    setTables(tablesRes.data ?? []);
+    setSessions(sessionsRes.data ?? []);
+    setLoading(false);
+  }, [supabase]);
+
   useEffect(() => {
     fetchData();
     const channel = supabase
@@ -19,17 +29,7 @@ export default function ReceptionPage() {
       .on("postgres_changes", { event: "*", schema: "public", table: "sessions" }, () => fetchData())
       .subscribe();
     return () => { supabase.removeChannel(channel); };
-  }, []);
-
-  async function fetchData() {
-    const [tablesRes, sessionsRes] = await Promise.all([
-      supabase.from("tables").select("*").order("table_number"),
-      supabase.from("sessions").select("*").eq("status", "active"),
-    ]);
-    setTables(tablesRes.data ?? []);
-    setSessions(sessionsRes.data ?? []);
-    setLoading(false);
-  }
+  }, [fetchData, supabase]);
 
   async function cycleBookingStatus(table: Table) {
     const next =

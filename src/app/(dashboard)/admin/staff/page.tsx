@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect } from "react";
+import { useState, useEffect, useCallback } from "react";
 import { createClient } from "@/lib/supabase/client";
 import type { User } from "@/lib/types";
 import { UserPlus, Mail, Trash2 } from "lucide-react";
@@ -19,11 +19,7 @@ export default function AdminStaffPage() {
   const [inviteStatus, setInviteStatus] = useState("");
   const supabase = createClient();
 
-  useEffect(() => {
-    fetchStaff();
-  }, []);
-
-  async function fetchStaff() {
+  const fetchStaff = useCallback(async () => {
     const { data } = await supabase
       .from("users")
       .select("*")
@@ -31,7 +27,11 @@ export default function AdminStaffPage() {
       .order("name");
     setStaff(data ?? []);
     setLoading(false);
-  }
+  }, [supabase]);
+
+  useEffect(() => {
+    fetchStaff();
+  }, [fetchStaff]);
 
   async function handleInvite(e: React.FormEvent) {
     e.preventDefault();

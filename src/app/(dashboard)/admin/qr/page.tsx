@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect, useRef } from "react";
+import { useState, useEffect, useCallback } from "react";
 import { createClient } from "@/lib/supabase/client";
 import type { Table } from "@/lib/types";
 import { Download, RefreshCw } from "lucide-react";
@@ -12,19 +12,33 @@ export default function AdminQrPage() {
   const [qrImages, setQrImages] = useState<Record<string, string>>({});
   const supabase = createClient();
 
-  useEffect(() => {
-    fetchTables();
-  }, []);
-
-  async function fetchTables() {
-    const { data } = await supabase
-      .from("tables")
-      .select("*")
-      .order("table_number");
+  const fetchTables = useCallback(async () => {
+    const { data } = await supabase.from("tables").select("*").order("table_number");
     setTables(data ?? []);
     setLoading(false);
-    generateQrCodes(data ?? []);
-  }
+    
+    // Generate QR codes for tables
+    if (data && data.length > 0) {
+      const baseUrl = process.env.NEXT_PUBLIC_APP_URL || "http://localhost:3000";
+      const promises = data.map(async (table) => {
+        const url = `${baseUrl}/t/${table.qr_token}`;
+        const dataUrl = await QRCode.toDataURL(url, {
+          width: 256,
+          margin: 2,
+          color: { dark: "#1a1a2e", light: "#ffffff" },
+        });
+        return [table.id, dataUrl];
+      });
+      
+      const results = await Promise.all(promises);
+      const images = Object.fromEntries(results);
+      setQrImages(images);
+    }
+  }, [supabase]);
+
+  useEffect(() => {
+    fetchTables();
+  }, [fetchTables]);
 
   async function generateQrCodes(tableData: Table[]) {
     const images: Record<string, string> = {};
