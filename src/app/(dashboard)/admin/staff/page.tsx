@@ -2,13 +2,14 @@
 
 import { useState, useEffect, useCallback } from "react";
 import { createClient } from "@/lib/supabase/client";
-import type { User } from "@/lib/types";
-import { UserPlus, Mail, Trash2 } from "lucide-react";
+import type { User, StaffAttendance } from "@/lib/types";
+import { UserPlus, Mail, Trash2, Clock3 } from "lucide-react";
 
 type StaffUser = User;
 
 export default function AdminStaffPage() {
   const [staff, setStaff] = useState<StaffUser[]>([]);
+  const [attendance, setAttendance] = useState<StaffAttendance[]>([]);
   const [loading, setLoading] = useState(true);
   const [showInvite, setShowInvite] = useState(false);
   const [form, setForm] = useState({
@@ -17,25 +18,33 @@ export default function AdminStaffPage() {
     department: "floor" as "reception" | "floor",
   });
   const [inviteStatus, setInviteStatus] = useState("");
+  const [formError, setFormError] = useState("");
   const supabase = createClient();
 
   const fetchStaff = useCallback(async () => {
-    const { data } = await supabase
-      .from("users")
-      .select("*")
-      .in("role", ["staff", "reception"])
-      .order("name");
-    setStaff(data ?? []);
+    const [staffRes, attendanceRes] = await Promise.all([
+      supabase.from("users").select("*").in("role", ["staff", "reception"]).order("name"),
+      supabase.from("staff_attendance").select("*").eq("date", new Date().toISOString().split("T")[0]).order("check_in", { ascending: false }),
+    ]);
+    setStaff(staffRes.data ?? []);
+    setAttendance(attendanceRes.data ?? []);
     setLoading(false);
   }, [supabase]);
 
   useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect
     fetchStaff();
   }, [fetchStaff]);
 
   async function handleInvite(e: React.FormEvent) {
     e.preventDefault();
     setInviteStatus("");
+    setFormError("");
+
+    if (!form.name.trim() || !form.email.trim()) {
+      setFormError("Name and email are required.");
+      return;
+    }
 
     // Create user record with invite token
     const token = crypto.randomUUID();
@@ -64,6 +73,29 @@ export default function AdminStaffPage() {
 
   async function removeStaff(id: string) {
     await supabase.from("users").delete().eq("id", id);
+    fetchStaff();
+  }
+
+  async function checkIn(staffId: string) {
+    const today = new Date().toISOString().split("T")[0];
+    const { data: existing } = await supabase
+      .from("staff_attendance")
+      .select("id")
+      .eq("staff_id", staffId)
+      .eq("date", today)
+      .maybeSingle();
+
+    if (existing) {
+      await supabase.from("staff_attendance").update({ check_in: new Date().toISOString() }).eq("id", existing.id);
+    } else {
+      await supabase.from("staff_attendance").insert({ staff_id: staffId, date: today, check_in: new Date().toISOString() });
+    }
+    fetchStaff();
+  }
+
+  async function checkOut(staffId: string) {
+    const today = new Date().toISOString().split("T")[0];
+    await supabase.from("staff_attendance").update({ check_out: new Date().toISOString() }).eq("staff_id", staffId).eq("date", today);
     fetchStaff();
   }
 
@@ -130,6 +162,7 @@ export default function AdminStaffPage() {
           >
             <Mail className="h-3 w-3" /> Send Invite
           </button>
+          {formError && <p className="text-sm text-destructive">{formError}</p>}
           {inviteStatus && (
             <p className="text-sm text-muted-foreground whitespace-pre-wrap bg-muted p-3 rounded-md">
               {inviteStatus}
@@ -170,6 +203,28 @@ export default function AdminStaffPage() {
             </div>
           ))
         )}
+      </div>
+
+      <div className="rounded-lg border bg-card p-4 shadow-sm space-y-3">
+        <div className="flex items-center gap-2">
+          <Clock3 className="h-4 w-4" />
+          <h3 className="font-semibold">Today&apos;s Attendance</h3>
+        </div>
+        <div className="space-y-2">
+          {staff.map((member) => {
+            const record = attendance.find((row) => row.staff_id === member.id);
+            return (
+              <div key={member.id} className="flex items-center justify-between rounded-md bg-muted px-3 py-2 text-sm">
+                <span>{member.name}</span>
+                <div className="flex gap-2 items-center">
+                  <button onClick={() => checkIn(member.id)} className="rounded-md border px-2 py-1 text-xs hover:bg-accent">Check In</button>
+                  <button onClick={() => checkOut(member.id)} className="rounded-md border px-2 py-1 text-xs hover:bg-accent">Check Out</button>
+                  {record && <span className="text-xs text-muted-foreground">Logged</span>}
+                </div>
+              </div>
+            );
+          })}
+        </div>
       </div>
     </div>
   );

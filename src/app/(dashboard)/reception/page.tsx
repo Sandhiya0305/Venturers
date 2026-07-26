@@ -8,20 +8,24 @@ import { cn } from "@/lib/utils";
 export default function ReceptionPage() {
   const [tables, setTables] = useState<Table[]>([]);
   const [sessions, setSessions] = useState<Session[]>([]);
+  const [closedSessions, setClosedSessions] = useState<Session[]>([]);
   const [loading, setLoading] = useState(true);
   const supabase = createClient();
 
   const fetchData = useCallback(async () => {
-    const [tablesRes, sessionsRes] = await Promise.all([
+    const [tablesRes, sessionsRes, closedRes] = await Promise.all([
       supabase.from("tables").select("*").order("table_number"),
       supabase.from("sessions").select("*").eq("status", "active"),
+      supabase.from("sessions").select("*").eq("status", "closed").order("closed_at", { ascending: false }).limit(12),
     ]);
     setTables(tablesRes.data ?? []);
     setSessions(sessionsRes.data ?? []);
+    setClosedSessions(closedRes.data ?? []);
     setLoading(false);
   }, [supabase]);
 
   useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect
     fetchData();
     const channel = supabase
       .channel("reception-realtime")
@@ -34,14 +38,20 @@ export default function ReceptionPage() {
   async function cycleBookingStatus(table: Table) {
     const next =
       table.booking_status === "available"
-        ? "occupied"
-        : table.booking_status === "occupied"
         ? "reserved"
+        : table.booking_status === "reserved"
+        ? "occupied"
         : "available";
     await supabase
       .from("tables")
       .update({ booking_status: next })
       .eq("id", table.id);
+    fetchData();
+  }
+
+  async function reopenSession(session: Session) {
+    await supabase.from("sessions").update({ status: "active", closed_at: null }).eq("id", session.id);
+    await supabase.from("tables").update({ booking_status: "occupied" }).eq("id", session.table_id);
     fetchData();
   }
 
@@ -132,6 +142,26 @@ export default function ReceptionPage() {
           );
         })}
       </div>
+
+      {closedSessions.length > 0 && (
+        <div className="rounded-lg border bg-card p-4 shadow-sm space-y-3">
+          <h3 className="font-semibold">Closed Sessions</h3>
+          <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
+            {closedSessions.map((session) => (
+              <div key={session.id} className="rounded-md border p-3">
+                <p className="font-medium">{session.guest_name}</p>
+                <p className="text-xs text-muted-foreground">Table {session.table_id}</p>
+                <button
+                  onClick={() => reopenSession(session)}
+                  className="mt-3 rounded-md border px-3 py-1.5 text-xs font-medium hover:bg-accent"
+                >
+                  Reopen Session
+                </button>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
     </div>
   );
 }

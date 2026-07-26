@@ -27,6 +27,10 @@ export default function CustomerBillPage({ params }: { params: Promise<{ token: 
   const [splitCount, setSplitCount] = useState(2);
   const [selectedDishes, setSelectedDishes] = useState<string[]>([]);
   const [paying, setPaying] = useState(false);
+  const [cardName, setCardName] = useState("");
+  const [cardNumber, setCardNumber] = useState("");
+  const [expiry, setExpiry] = useState("");
+  const [cvv, setCvv] = useState("");
   const router = useRouter();
   const supabase = createClient();
 
@@ -58,14 +62,18 @@ export default function CustomerBillPage({ params }: { params: Promise<{ token: 
   }, [supabase]);
 
   useEffect(() => {
-    const stored = localStorage.getItem("tableside_session");
-    if (stored) {
-      const data: SessionData = JSON.parse(stored);
-      setSessionData(data);
-      fetchData(data.sessionId);
-    } else {
-      setLoading(false);
-    }
+    fetch("/api/customer-session")
+      .then((res) => res.json())
+      .then((payload) => {
+        const data = payload.session ?? null;
+        setSessionData(data);
+        if (data) {
+          fetchData(data.sessionId);
+        } else {
+          setLoading(false);
+        }
+      })
+      .catch(() => setLoading(false));
   }, [fetchData]);
 
   const allItems = orders.flatMap((o) => o.order_items ?? []);
@@ -94,6 +102,7 @@ export default function CustomerBillPage({ params }: { params: Promise<{ token: 
 
   async function payBill() {
     if (!sessionData) return;
+    if (!cardName || !cardNumber || !expiry || !cvv) return;
     setPaying(true);
 
     // Create bill if doesn't exist
@@ -134,7 +143,7 @@ export default function CustomerBillPage({ params }: { params: Promise<{ token: 
       .update({ booking_status: "available", housekeeping: "needs_cleaning" })
       .eq("id", sessionData.tableId);
 
-    localStorage.removeItem("tableside_session");
+    await fetch("/api/customer-session", { method: "DELETE" });
     setPaying(false);
     router.push(`/t/${token}/review`);
   }
@@ -317,6 +326,19 @@ export default function CustomerBillPage({ params }: { params: Promise<{ token: 
           </p>
         </div>
 
+        <div className="rounded-lg border bg-white p-4 shadow-sm space-y-3">
+          <h2 className="font-semibold">Mock Payment</h2>
+          <p className="text-xs text-muted-foreground">
+            Review your bill, then complete the simulated card payment below.
+          </p>
+          <input value={cardName} onChange={(e) => setCardName(e.target.value)} placeholder="Name on card" className="w-full rounded-md border bg-background px-3 py-2 text-sm" />
+          <input value={cardNumber} onChange={(e) => setCardNumber(e.target.value)} placeholder="Card number" className="w-full rounded-md border bg-background px-3 py-2 text-sm" />
+          <div className="grid grid-cols-2 gap-2">
+            <input value={expiry} onChange={(e) => setExpiry(e.target.value)} placeholder="MM/YY" className="w-full rounded-md border bg-background px-3 py-2 text-sm" />
+            <input value={cvv} onChange={(e) => setCvv(e.target.value)} placeholder="CVV" className="w-full rounded-md border bg-background px-3 py-2 text-sm" />
+          </div>
+        </div>
+
         {/* Pay button */}
         <button
           onClick={payBill}
@@ -324,7 +346,7 @@ export default function CustomerBillPage({ params }: { params: Promise<{ token: 
           className="w-full flex items-center justify-center gap-2 rounded-md bg-primary px-4 py-3 text-sm font-medium text-primary-foreground hover:bg-primary/90 disabled:opacity-50"
         >
           <CreditCard className="h-4 w-4" />
-          {paying ? "Processing..." : "Mark as Paid"}
+          {paying ? "Processing..." : "Pay Now"}
         </button>
       </div>
     </div>

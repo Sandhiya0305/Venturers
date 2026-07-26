@@ -40,6 +40,7 @@ export default function CustomerTrackPage({ params }: { params: Promise<{ token:
   const [orders, setOrders] = useState<OrderWithItems[]>([]);
   const [loading, setLoading] = useState(true);
   const [sessionData, setSessionData] = useState<SessionData | null>(null);
+  const [waiterRequested, setWaiterRequested] = useState(false);
   const router = useRouter();
   const supabase = createClient();
 
@@ -63,15 +64,19 @@ export default function CustomerTrackPage({ params }: { params: Promise<{ token:
   }, [supabase]);
 
   useEffect(() => {
-    const stored = localStorage.getItem("tableside_session");
-    if (stored) {
-      const data: SessionData = JSON.parse(stored);
-      setSessionData(data);
-      fetchOrders(data.sessionId);
-    } else {
-      setLoading(false);
-    }
-  }, [fetchOrders]);
+    fetch("/api/customer-session")
+      .then((res) => res.json())
+      .then((payload) => {
+        const data = payload.session ?? null;
+        setSessionData(data);
+        if (data) {
+          fetchOrders(data.sessionId);
+        } else {
+          setLoading(false);
+        }
+      })
+      .catch(() => setLoading(false));
+  }, [fetchOrders, supabase]);
 
   useEffect(() => {
     if (!sessionData) return;
@@ -85,6 +90,11 @@ export default function CustomerTrackPage({ params }: { params: Promise<{ token:
       .subscribe();
     return () => { supabase.removeChannel(channel); };
   }, [sessionData, fetchOrders]);
+
+  async function callWaiter() {
+    if (!sessionData) return;
+    setWaiterRequested(true);
+  }
 
   if (loading) {
     return (
@@ -135,6 +145,13 @@ export default function CustomerTrackPage({ params }: { params: Promise<{ token:
 
       {/* Orders list */}
       <div className="max-w-lg mx-auto px-4 py-4 space-y-4">
+        <button
+          onClick={callWaiter}
+          disabled={waiterRequested}
+          className="w-full rounded-md border bg-white px-4 py-3 text-sm font-medium hover:bg-accent disabled:opacity-50"
+        >
+          {waiterRequested ? "Waiter Notified" : "Call Waiter"}
+        </button>
         {orders.length === 0 ? (
           <div className="text-center py-12">
             <p className="text-muted-foreground">No orders yet.</p>

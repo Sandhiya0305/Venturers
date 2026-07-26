@@ -3,8 +3,9 @@
 import { useState } from "react";
 import { createClient } from "@/lib/supabase/client";
 import { useRouter } from "next/navigation";
+import { getDashboardPath as getRoleDashboardPath } from "@/lib/auth";
 
-type RoleTab = "admin" | "staff" | "kitchen";
+type RoleTab = "admin" | "reception" | "staff" | "kitchen";
 
 export default function LoginPage() {
   const [activeTab, setActiveTab] = useState<RoleTab>("admin");
@@ -33,7 +34,16 @@ export default function LoginPage() {
       return;
     }
 
-    router.push(getDashboardPath(activeTab));
+    const { data: { user } } = await supabase.auth.getUser();
+    const { data: profile } = user
+      ? await supabase
+          .from("users")
+          .select("role")
+          .eq("id", user.id)
+          .maybeSingle()
+      : { data: null };
+
+    router.push(getRoleDashboardPath(profile?.role ?? activeTab));
     router.refresh();
   }
 
@@ -88,19 +98,17 @@ export default function LoginPage() {
       return;
     }
 
-    router.push(getDashboardPath(activeTab));
-    router.refresh();
-  }
+    const { data: { user } } = await supabase.auth.getUser();
+    const { data: profile } = user
+      ? await supabase
+          .from("users")
+          .select("role")
+          .eq("id", user.id)
+          .maybeSingle()
+      : { data: null };
 
-  function getDashboardPath(tab: RoleTab): string {
-    switch (tab) {
-      case "admin":
-        return "/admin";
-      case "staff":
-        return "/staff/floor";
-      case "kitchen":
-        return "/kitchen";
-    }
+    router.push(getRoleDashboardPath(profile?.role ?? activeTab));
+    router.refresh();
   }
 
   return (
@@ -112,7 +120,7 @@ export default function LoginPage() {
 
       {/* Role selector tabs */}
       <div className="flex rounded-lg bg-muted p-1">
-        {(["admin", "staff", "kitchen"] as RoleTab[]).map((tab) => (
+        {(["admin", "reception", "staff", "kitchen"] as RoleTab[]).map((tab) => (
           <button
             key={tab}
             onClick={() => setActiveTab(tab)}
@@ -122,7 +130,13 @@ export default function LoginPage() {
                 : "text-muted-foreground hover:text-foreground"
             }`}
           >
-            {tab === "admin" ? "Management" : tab === "staff" ? "Staff" : "Kitchen"}
+            {tab === "admin"
+              ? "Management"
+              : tab === "reception"
+              ? "Reception"
+              : tab === "staff"
+              ? "Staff"
+              : "Kitchen"}
           </button>
         ))}
       </div>

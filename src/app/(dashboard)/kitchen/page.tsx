@@ -48,40 +48,37 @@ export default function KitchenPage() {
   const supabase = createClient();
 
   const fetchData = useCallback(async () => {
-    const { data: ordersData } = await supabase
-      .from("orders")
-      .select("*, order_items(*, menu_items(*))")
-      .in("status", ["placed", "accepted", "preparing", "ready"])
-      .order("created_at");
+    const [ordersRes, sessionsRes] = await Promise.all([
+      supabase.from("orders").select("*, order_items(*, menu_items(*))").in("status", ["placed", "accepted", "preparing", "ready"]).order("created_at"),
+      supabase.from("sessions").select("*, tables(*)").eq("status", "active"),
+    ]);
 
-    if (!ordersData) {
+    if (!ordersRes.data) {
       setOrders([]);
       setLoading(false);
       return;
     }
 
-    const ordersWithDetails = await Promise.all(
-      ordersData.map(async (order) => {
-        const { data: session } = await supabase
-          .from("sessions")
-          .select("*, tables(*)")
-          .eq("id", order.session_id)
-          .maybeSingle();
-        
-        const items = order.order_items?.map((item: any) => ({
-          ...item,
-          menu_item: item.menu_items ?? item.menu_item,
-        }));
+    const sessionsById = new Map<string, Session & { tables?: Table }>();
+    (sessionsRes.data ?? []).forEach((session: any) => {
+      sessionsById.set(session.id, session);
+    });
 
-        return { ...order, order_items: items, session };
-      })
-    );
+    const ordersWithDetails = ordersRes.data.map((order: any) => ({
+      ...order,
+      order_items: order.order_items?.map((item: any) => ({
+        ...item,
+        menu_item: item.menu_items ?? item.menu_item,
+      })),
+      session: sessionsById.get(order.session_id) ?? undefined,
+    }));
 
     setOrders(ordersWithDetails);
     setLoading(false);
   }, [supabase]);
 
   useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect
     fetchData();
     const channel = supabase
       .channel("kitchen-realtime")

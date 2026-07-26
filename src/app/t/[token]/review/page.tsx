@@ -27,13 +27,14 @@ export default function CustomerReviewPage({ params }: { params: Promise<{ token
     e.preventDefault();
     setSubmitting(true);
 
-    const stored = localStorage.getItem("tableside_session");
-    if (!stored) {
+    const response = await fetch("/api/customer-session");
+    const payload = await response.json();
+    if (!payload.session) {
       setSubmitting(false);
       return;
     }
 
-    const sessionData: SessionData = JSON.parse(stored);
+    const sessionData: SessionData = payload.session;
 
     await supabase.from("reviews").insert({
       session_id: sessionData.sessionId,
@@ -42,6 +43,8 @@ export default function CustomerReviewPage({ params }: { params: Promise<{ token
       food_suggestion: foodSuggestion || null,
       staff_suggestion: staffSuggestion || null,
     });
+
+    await fetch("/api/customer-session", { method: "DELETE" });
 
     setSubmitted(true);
     setSubmitting(false);

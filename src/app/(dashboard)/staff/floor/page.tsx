@@ -17,53 +17,37 @@ export default function StaffFloorPage() {
   const supabase = createClient();
 
   const fetchData = useCallback(async () => {
-    const { data: tablesData } = await supabase
-      .from("tables")
-      .select("*")
-      .eq("booking_status", "occupied")
-      .order("table_number");
+    const [tablesRes, sessionsRes] = await Promise.all([
+      supabase.from("tables").select("*").eq("booking_status", "occupied").order("table_number"),
+      supabase.from("sessions").select("*, orders(*, order_items(*, menu_items(*)))").eq("status", "active"),
+    ]);
 
-    if (!tablesData) {
-      setTables([]);
-      setLoading(false);
-      return;
-    }
+    const sessionsByTable = new Map<string, any>();
+    (sessionsRes.data ?? []).forEach((session: any) => {
+      sessionsByTable.set(session.table_id, {
+        ...session,
+        orders: (session.orders ?? []).map((ord: any) => ({
+          ...ord,
+          order_items: ord.order_items?.map((item: any) => ({
+            ...item,
+            menu_item: item.menu_items ?? item.menu_item,
+          })),
+        })),
+      });
+    });
 
-    const tablesWithDetails = await Promise.all(
-      tablesData.map(async (table) => {
-        const { data: session } = await supabase
-          .from("sessions")
-          .select("*")
-          .eq("table_id", table.id)
-          .eq("status", "active")
-          .maybeSingle();
-
-        let orders: (Order & { order_items?: (OrderItem & { menu_item?: { name: string } })[] })[] = [];
-        if (session) {
-          const { data: ordersData } = await supabase
-            .from("orders")
-            .select("*, order_items(*, menu_items(*))")
-            .eq("session_id", session.id)
-            .order("created_at", { ascending: false });
-
-          orders = (ordersData ?? []).map((ord: any) => ({
-            ...ord,
-            order_items: ord.order_items?.map((item: any) => ({
-              ...item,
-              menu_item: item.menu_items ?? item.menu_item,
-            })),
-          }));
-        }
-
-        return { ...table, session, orders };
-      })
-    );
+    const tablesWithDetails = (tablesRes.data ?? []).map((table) => ({
+      ...table,
+      session: sessionsByTable.get(table.id) ?? null,
+      orders: sessionsByTable.get(table.id)?.orders ?? [],
+    }));
 
     setTables(tablesWithDetails);
     setLoading(false);
   }, [supabase]);
 
   useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect
     fetchData();
     const channel = supabase
       .channel("staff-realtime")
@@ -79,6 +63,14 @@ export default function StaffFloorPage() {
     await supabase
       .from("orders")
       .update({ status: "served" })
+      .eq("id", orderId);
+    fetchData();
+  }
+
+  async function markPreparing(orderId: string) {
+    await supabase
+      .from("orders")
+      .update({ status: "preparing" })
       .eq("id", orderId);
     fetchData();
   }
@@ -144,6 +136,14 @@ export default function StaffFloorPage() {
                             {new Date(order.created_at).toLocaleTimeString()}
                           </span>
                         </div>
+                        {order.status === "accepted" && (
+                          <button
+                            onClick={() => markPreparing(order.id)}
+                            className="rounded-md bg-blue-600 px-2.5 py-1 text-xs font-medium text-white hover:bg-blue-700 transition-colors"
+                          >
+                            Mark Preparing
+                          </button>
+                        )}
                         {order.status === "ready" && (
                           <button
                             onClick={() => markServed(order.id)}

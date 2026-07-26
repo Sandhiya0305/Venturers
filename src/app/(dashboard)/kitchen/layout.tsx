@@ -6,8 +6,15 @@ import { ChefHat, LogOut } from "lucide-react";
 export default async function KitchenLayout({ children }: { children: React.ReactNode }) {
   const supabase = await createClient();
   const { data: { user } } = await supabase.auth.getUser();
+  const { data: profile } = user
+    ? await supabase
+        .from("users")
+        .select("role, email")
+        .eq("id", user.id)
+        .maybeSingle()
+    : { data: null };
 
-  if (!user || user.user_metadata?.role !== "kitchen") {
+  if (!user || profile?.role !== "kitchen") {
     redirect("/login");
   }
 
@@ -31,9 +38,9 @@ export default async function KitchenLayout({ children }: { children: React.Reac
 
         <div className="border-t pt-4">
           <div className="flex items-center gap-3 px-3 py-2">
-            <div className="h-8 w-8 rounded-full bg-primary/10 flex items-center justify-center text-xs font-medium">
-              <ChefHat className="h-4 w-4" />
-            </div>
+              <div className="h-8 w-8 rounded-full bg-primary/10 flex items-center justify-center text-xs font-medium">
+                <ChefHat className="h-4 w-4" />
+              </div>
             <div className="flex-1 min-w-0">
               <p className="text-sm font-medium truncate">Kitchen Station</p>
               <p className="text-xs text-muted-foreground">Shared</p>

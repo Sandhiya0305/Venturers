@@ -1,5 +1,6 @@
 import { createServerClient } from "@supabase/ssr";
 import { NextResponse, type NextRequest } from "next/server";
+import { getDashboardPath, isRoleAllowed } from "@/lib/auth";
 
 export async function updateSession(request: NextRequest) {
   let supabaseResponse = NextResponse.next({ request });
@@ -29,6 +30,14 @@ export async function updateSession(request: NextRequest) {
     data: { user },
   } = await supabase.auth.getUser();
 
+  const { data: profile } = user
+    ? await supabase
+        .from("users")
+        .select("role, department")
+        .eq("id", user.id)
+        .maybeSingle()
+    : { data: null };
+
   const pathname = request.nextUrl.pathname;
 
   // Customer routes (/t/*) don't require auth
@@ -39,8 +48,7 @@ export async function updateSession(request: NextRequest) {
   // Login page — redirect to dashboard if already logged in
   if (pathname === "/login") {
     if (user) {
-      const role = user.user_metadata?.role;
-      const destination = getRoleDashboard(role);
+      const destination = getDashboardPath(profile?.role);
       return NextResponse.redirect(new URL(destination, request.url));
     }
     return supabaseResponse;
@@ -52,52 +60,17 @@ export async function updateSession(request: NextRequest) {
   }
 
   // Role-based route protection
-  const role = user.user_metadata?.role as string | undefined;
-  const department = user.user_metadata?.department as string | undefined;
+  const role = profile?.role;
+  const department = profile?.department;
 
   if (!role) {
     return NextResponse.redirect(new URL("/login", request.url));
   }
 
-  // Check if user is accessing a route allowed for their role
   if (!isRoleAllowed(role, department, pathname)) {
-    const destination = getRoleDashboard(role);
+    const destination = getDashboardPath(role);
     return NextResponse.redirect(new URL(destination, request.url));
   }
 
   return supabaseResponse;
-}
-
-function getRoleDashboard(role: string | undefined): string {
-  switch (role) {
-    case "admin":
-      return "/admin";
-    case "reception":
-      return "/reception";
-    case "staff":
-      return "/staff/floor";
-    case "kitchen":
-      return "/kitchen";
-    default:
-      return "/login";
-  }
-}
-
-function isRoleAllowed(
-  role: string,
-  department: string | undefined,
-  pathname: string
-): boolean {
-  switch (role) {
-    case "admin":
-      return pathname.startsWith("/admin");
-    case "reception":
-      return pathname.startsWith("/reception");
-    case "staff":
-      return pathname.startsWith("/staff");
-    case "kitchen":
-      return pathname.startsWith("/kitchen");
-    default:
-      return false;
-  }
 }

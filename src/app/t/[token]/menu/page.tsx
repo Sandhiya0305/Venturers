@@ -42,12 +42,19 @@ export default function CustomerMenuPage({ params }: { params: Promise<{ token: 
   }, [supabase]);
 
   useEffect(() => {
-    const stored = localStorage.getItem("tableside_session");
-    if (stored) {
-      setSessionData(JSON.parse(stored));
-    }
+    fetch("/api/customer-session")
+      .then((res) => res.json())
+      .then((payload) => setSessionData(payload.session ?? null))
+      .catch(() => setSessionData(null));
+    // eslint-disable-next-line react-hooks/set-state-in-effect
     fetchItems();
   }, [fetchItems]);
+
+  function updateNotes(itemId: string, notes: string) {
+    setCart((prev) =>
+      prev.map((c) => (c.menu_item.id === itemId ? { ...c, notes } : c))
+    );
+  }
 
   function addToCart(item: MenuItem) {
     setCart((prev) => {
@@ -266,29 +273,37 @@ export default function CustomerMenuPage({ params }: { params: Promise<{ token: 
                   {cart.map((c) => (
                     <div
                       key={c.menu_item.id}
-                      className="flex items-center justify-between"
+                      className="space-y-2 rounded-md border p-3"
                     >
-                      <div>
-                        <p className="font-medium text-sm">{c.menu_item.name}</p>
-                        <p className="text-xs text-muted-foreground">
-                          ${c.menu_item.price.toFixed(2)} × {c.quantity}
-                        </p>
+                      <div className="flex items-center justify-between">
+                        <div>
+                          <p className="font-medium text-sm">{c.menu_item.name}</p>
+                          <p className="text-xs text-muted-foreground">
+                            ${c.menu_item.price.toFixed(2)} × {c.quantity}
+                          </p>
+                        </div>
+                        <div className="flex items-center gap-2">
+                          <button
+                            onClick={() => removeFromCart(c.menu_item.id)}
+                            className="h-6 w-6 rounded-full border flex items-center justify-center"
+                          >
+                            <Minus className="h-3 w-3" />
+                          </button>
+                          <span className="w-6 text-center text-sm">{c.quantity}</span>
+                          <button
+                            onClick={() => addToCart(c.menu_item)}
+                            className="h-6 w-6 rounded-full border flex items-center justify-center"
+                          >
+                            <Plus className="h-3 w-3" />
+                          </button>
+                        </div>
                       </div>
-                      <div className="flex items-center gap-2">
-                        <button
-                          onClick={() => removeFromCart(c.menu_item.id)}
-                          className="h-6 w-6 rounded-full border flex items-center justify-center"
-                        >
-                          <Minus className="h-3 w-3" />
-                        </button>
-                        <span className="w-6 text-center text-sm">{c.quantity}</span>
-                        <button
-                          onClick={() => addToCart(c.menu_item)}
-                          className="h-6 w-6 rounded-full border flex items-center justify-center"
-                        >
-                          <Plus className="h-3 w-3" />
-                        </button>
-                      </div>
+                      <input
+                        value={c.notes}
+                        onChange={(e) => updateNotes(c.menu_item.id, e.target.value)}
+                        placeholder="Add a note for the kitchen"
+                        className="w-full rounded-md border bg-background px-3 py-2 text-xs"
+                      />
                     </div>
                   ))}
                 </div>

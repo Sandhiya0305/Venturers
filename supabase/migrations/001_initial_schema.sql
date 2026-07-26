@@ -153,37 +153,58 @@ ALTER TABLE staff_attendance ENABLE ROW LEVEL SECURITY;
 ALTER TABLE kpi_snapshots ENABLE ROW LEVEL SECURITY;
 ALTER TABLE ai_predictions ENABLE ROW LEVEL SECURITY;
 
+CREATE OR REPLACE FUNCTION public.current_user_role()
+RETURNS TEXT
+LANGUAGE sql
+SECURITY DEFINER
+SET search_path = public
+AS $$
+  SELECT role FROM public.users WHERE id = auth.uid();
+$$;
+
+CREATE OR REPLACE FUNCTION public.current_user_department()
+RETURNS TEXT
+LANGUAGE sql
+SECURITY DEFINER
+SET search_path = public
+AS $$
+  SELECT department FROM public.users WHERE id = auth.uid();
+$$;
+
+CREATE POLICY "Users read own profile" ON users FOR SELECT USING (auth.uid() = id);
+CREATE POLICY "Users update own profile" ON users FOR UPDATE USING (auth.uid() = id) WITH CHECK (auth.uid() = id);
+
 -- Admin: full access to everything
-CREATE POLICY "Admin full access" ON users FOR ALL USING (auth.jwt() ->> 'role' = 'admin');
-CREATE POLICY "Admin full access" ON tables FOR ALL USING (auth.jwt() ->> 'role' = 'admin');
-CREATE POLICY "Admin full access" ON sessions FOR ALL USING (auth.jwt() ->> 'role' = 'admin');
-CREATE POLICY "Admin full access" ON reservations FOR ALL USING (auth.jwt() ->> 'role' = 'admin');
-CREATE POLICY "Admin full access" ON menu_items FOR ALL USING (auth.jwt() ->> 'role' = 'admin');
-CREATE POLICY "Admin full access" ON orders FOR ALL USING (auth.jwt() ->> 'role' = 'admin');
-CREATE POLICY "Admin full access" ON order_items FOR ALL USING (auth.jwt() ->> 'role' = 'admin');
-CREATE POLICY "Admin full access" ON bills FOR ALL USING (auth.jwt() ->> 'role' = 'admin');
-CREATE POLICY "Admin full access" ON reviews FOR ALL USING (auth.jwt() ->> 'role' = 'admin');
-CREATE POLICY "Admin full access" ON staff_attendance FOR ALL USING (auth.jwt() ->> 'role' = 'admin');
-CREATE POLICY "Admin full access" ON kpi_snapshots FOR ALL USING (auth.jwt() ->> 'role' = 'admin');
-CREATE POLICY "Admin full access" ON ai_predictions FOR ALL USING (auth.jwt() ->> 'role' = 'admin');
+CREATE POLICY "Admin full access" ON users FOR ALL USING (public.current_user_role() = 'admin') WITH CHECK (public.current_user_role() = 'admin');
+CREATE POLICY "Admin full access" ON tables FOR ALL USING (public.current_user_role() = 'admin') WITH CHECK (public.current_user_role() = 'admin');
+CREATE POLICY "Admin full access" ON sessions FOR ALL USING (public.current_user_role() = 'admin') WITH CHECK (public.current_user_role() = 'admin');
+CREATE POLICY "Admin full access" ON reservations FOR ALL USING (public.current_user_role() = 'admin') WITH CHECK (public.current_user_role() = 'admin');
+CREATE POLICY "Admin full access" ON menu_items FOR ALL USING (public.current_user_role() = 'admin') WITH CHECK (public.current_user_role() = 'admin');
+CREATE POLICY "Admin full access" ON orders FOR ALL USING (public.current_user_role() = 'admin') WITH CHECK (public.current_user_role() = 'admin');
+CREATE POLICY "Admin full access" ON order_items FOR ALL USING (public.current_user_role() = 'admin') WITH CHECK (public.current_user_role() = 'admin');
+CREATE POLICY "Admin full access" ON bills FOR ALL USING (public.current_user_role() = 'admin') WITH CHECK (public.current_user_role() = 'admin');
+CREATE POLICY "Admin full access" ON reviews FOR ALL USING (public.current_user_role() = 'admin') WITH CHECK (public.current_user_role() = 'admin');
+CREATE POLICY "Admin full access" ON staff_attendance FOR ALL USING (public.current_user_role() = 'admin') WITH CHECK (public.current_user_role() = 'admin');
+CREATE POLICY "Admin full access" ON kpi_snapshots FOR ALL USING (public.current_user_role() = 'admin') WITH CHECK (public.current_user_role() = 'admin');
+CREATE POLICY "Admin full access" ON ai_predictions FOR ALL USING (public.current_user_role() = 'admin') WITH CHECK (public.current_user_role() = 'admin');
 
 -- Staff (floor): read menu, read/update orders, read sessions
-CREATE POLICY "Staff read menu" ON menu_items FOR SELECT USING (auth.jwt() ->> 'role' IN ('staff', 'kitchen'));
-CREATE POLICY "Staff manage orders" ON orders FOR ALL USING (auth.jwt() ->> 'role' = 'staff');
-CREATE POLICY "Staff manage order_items" ON order_items FOR ALL USING (auth.jwt() ->> 'role' = 'staff');
-CREATE POLICY "Staff read sessions" ON sessions FOR SELECT USING (auth.jwt() ->> 'role' = 'staff');
-CREATE POLICY "Staff read tables" ON tables FOR SELECT USING (auth.jwt() ->> 'role' = 'staff');
+CREATE POLICY "Staff read menu" ON menu_items FOR SELECT USING (public.current_user_role() IN ('staff', 'kitchen'));
+CREATE POLICY "Staff manage orders" ON orders FOR ALL USING (public.current_user_role() = 'staff') WITH CHECK (public.current_user_role() = 'staff');
+CREATE POLICY "Staff manage order_items" ON order_items FOR ALL USING (public.current_user_role() = 'staff') WITH CHECK (public.current_user_role() = 'staff');
+CREATE POLICY "Staff read sessions" ON sessions FOR SELECT USING (public.current_user_role() = 'staff');
+CREATE POLICY "Staff read tables" ON tables FOR SELECT USING (public.current_user_role() = 'staff');
 
 -- Kitchen: read/update orders
-CREATE POLICY "Kitchen manage orders" ON orders FOR ALL USING (auth.jwt() ->> 'role' = 'kitchen');
-CREATE POLICY "Kitchen read order_items" ON order_items FOR SELECT USING (auth.jwt() ->> 'role' = 'kitchen');
-CREATE POLICY "Kitchen read sessions" ON sessions FOR SELECT USING (auth.jwt() ->> 'role' = 'kitchen');
-CREATE POLICY "Kitchen read tables" ON tables FOR SELECT USING (auth.jwt() ->> 'role' = 'kitchen');
+CREATE POLICY "Kitchen manage orders" ON orders FOR ALL USING (public.current_user_role() = 'kitchen') WITH CHECK (public.current_user_role() = 'kitchen');
+CREATE POLICY "Kitchen read order_items" ON order_items FOR SELECT USING (public.current_user_role() = 'kitchen');
+CREATE POLICY "Kitchen read sessions" ON sessions FOR SELECT USING (public.current_user_role() = 'kitchen');
+CREATE POLICY "Kitchen read tables" ON tables FOR SELECT USING (public.current_user_role() = 'kitchen');
 
 -- Reception: read/update sessions, tables, reservations
-CREATE POLICY "Reception manage sessions" ON sessions FOR ALL USING (auth.jwt() ->> 'role' = 'reception');
-CREATE POLICY "Reception manage tables" ON tables FOR ALL USING (auth.jwt() ->> 'role' = 'reception');
-CREATE POLICY "Reception manage reservations" ON reservations FOR ALL USING (auth.jwt() ->> 'role' = 'reception');
+CREATE POLICY "Reception manage sessions" ON sessions FOR ALL USING (public.current_user_role() = 'reception') WITH CHECK (public.current_user_role() = 'reception');
+CREATE POLICY "Reception manage tables" ON tables FOR ALL USING (public.current_user_role() = 'reception') WITH CHECK (public.current_user_role() = 'reception');
+CREATE POLICY "Reception manage reservations" ON reservations FOR ALL USING (public.current_user_role() = 'reception') WITH CHECK (public.current_user_role() = 'reception');
 
 -- Public: anyone can read menu items (for customer QR flow)
 CREATE POLICY "Public read menu" ON menu_items FOR SELECT USING (true);

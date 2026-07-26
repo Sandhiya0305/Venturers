@@ -13,6 +13,7 @@ export default function TableEntryPage({ params }: { params: Promise<{ token: st
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [name, setName] = useState("");
+  const [phone, setPhone] = useState("");
   const [partySize, setPartySize] = useState("2");
   const [joining, setJoining] = useState(false);
   const router = useRouter();
@@ -49,17 +50,27 @@ export default function TableEntryPage({ params }: { params: Promise<{ token: st
   }, [supabase, token]);
 
   useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect
     resolveTable();
   }, [resolveTable]);
 
   async function joinSession(e: React.FormEvent) {
     e.preventDefault();
     if (!table) return;
+    const partyCount = parseInt(partySize, 10);
+    if (Number.isNaN(partyCount) || partyCount < 1 || partyCount > table.capacity) {
+      setError(`Party size must be between 1 and ${table.capacity}.`);
+      return;
+    }
     setJoining(true);
+    setError("");
 
     let sessionId: string;
 
     if (existingSession) {
+      if (phone && phone !== existingSession.phone) {
+        await supabase.from("sessions").update({ phone }).eq("id", existingSession.id);
+      }
       sessionId = existingSession.id;
     } else {
       // Create new session
@@ -68,7 +79,8 @@ export default function TableEntryPage({ params }: { params: Promise<{ token: st
         .insert({
           table_id: table.id,
           guest_name: name,
-          party_size: parseInt(partySize),
+          phone: phone || null,
+          party_size: partyCount,
           status: "active",
         })
         .select()
@@ -89,13 +101,16 @@ export default function TableEntryPage({ params }: { params: Promise<{ token: st
       sessionId = newSession.id;
     }
 
-    // Store session in localStorage for customer pages
-    localStorage.setItem("tableside_session", JSON.stringify({
+    await fetch("/api/customer-session", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
       sessionId,
       tableId: table.id,
       tableNumber: table.table_number,
       qrToken: token,
-    }));
+      }),
+    });
 
     router.push(`/t/${token}/menu`);
   }
@@ -139,16 +154,17 @@ export default function TableEntryPage({ params }: { params: Promise<{ token: st
             </p>
             <p className="font-medium">{existingSession.guest_name}&apos;s table</p>
             <button
-              onClick={() => {
-                localStorage.setItem(
-                  "tableside_session",
-                  JSON.stringify({
+              onClick={async () => {
+                await fetch("/api/customer-session", {
+                  method: "POST",
+                  headers: { "content-type": "application/json" },
+                  body: JSON.stringify({
                     sessionId: existingSession.id,
                     tableId: table?.id,
                     tableNumber: table?.table_number,
                     qrToken: token,
-                  })
-                );
+                  }),
+                });
                 router.push(`/t/${token}/menu`);
               }}
               className="w-full rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:bg-primary/90"
@@ -173,6 +189,16 @@ export default function TableEntryPage({ params }: { params: Promise<{ token: st
                 className="w-full rounded-md border bg-background px-3 py-2 text-sm outline-none focus:ring-2 focus:ring-ring"
                 placeholder="e.g. Alex"
                 required
+              />
+            </div>
+            <div>
+              <label className="block text-sm font-medium mb-1">Phone Number</label>
+              <input
+                type="tel"
+                value={phone}
+                onChange={(e) => setPhone(e.target.value)}
+                className="w-full rounded-md border bg-background px-3 py-2 text-sm outline-none focus:ring-2 focus:ring-ring"
+                placeholder="Optional contact number"
               />
             </div>
             <div>

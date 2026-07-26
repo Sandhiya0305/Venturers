@@ -9,7 +9,13 @@ export default async function HomePage() {
     redirect("/login");
   }
 
-  const role = user.user_metadata?.role;
+  const { data: profile } = await supabase
+    .from("users")
+    .select("role")
+    .eq("id", user.id)
+    .maybeSingle();
+
+  const role = profile?.role;
   switch (role) {
     case "admin":
       redirect("/admin");

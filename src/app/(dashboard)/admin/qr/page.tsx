@@ -16,27 +16,13 @@ export default function AdminQrPage() {
     const { data } = await supabase.from("tables").select("*").order("table_number");
     setTables(data ?? []);
     setLoading(false);
-    
-    // Generate QR codes for tables
     if (data && data.length > 0) {
-      const baseUrl = process.env.NEXT_PUBLIC_APP_URL || "http://localhost:3000";
-      const promises = data.map(async (table) => {
-        const url = `${baseUrl}/t/${table.qr_token}`;
-        const dataUrl = await QRCode.toDataURL(url, {
-          width: 256,
-          margin: 2,
-          color: { dark: "#1a1a2e", light: "#ffffff" },
-        });
-        return [table.id, dataUrl];
-      });
-      
-      const results = await Promise.all(promises);
-      const images = Object.fromEntries(results);
-      setQrImages(images);
+      await generateQrCodes(data);
     }
   }, [supabase]);
 
   useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect
     fetchTables();
   }, [fetchTables]);
 
@@ -69,6 +55,20 @@ export default function AdminQrPage() {
     });
   }
 
+  async function regenerateTable(table: Table) {
+    const qrToken = crypto.randomUUID();
+    await supabase.from("tables").update({ qr_token: qrToken }).eq("id", table.id);
+    const updated = tables.map((row) => (row.id === table.id ? { ...row, qr_token: qrToken } : row));
+    setTables(updated);
+    await generateQrCodes(updated);
+  }
+
+  async function regenerateAll() {
+    for (const table of tables) {
+      await regenerateTable(table);
+    }
+  }
+
   if (loading) {
     return <div className="text-muted-foreground">Loading QR codes...</div>;
   }
@@ -84,7 +84,7 @@ export default function AdminQrPage() {
         </div>
         <div className="flex gap-2">
           <button
-            onClick={() => fetchTables()}
+            onClick={regenerateAll}
             className="flex items-center gap-2 rounded-md border px-4 py-2 text-sm font-medium hover:bg-accent"
           >
             <RefreshCw className="h-4 w-4" />
@@ -126,6 +126,12 @@ export default function AdminQrPage() {
               className="mt-3 flex items-center gap-1 rounded-md border px-3 py-1.5 text-xs font-medium hover:bg-accent"
             >
               <Download className="h-3 w-3" /> Download
+            </button>
+            <button
+              onClick={() => regenerateTable(table)}
+              className="mt-2 flex items-center gap-1 rounded-md border px-3 py-1.5 text-xs font-medium hover:bg-accent"
+            >
+              <RefreshCw className="h-3 w-3" /> New Token
             </button>
           </div>
         ))}

@@ -16,6 +16,7 @@ export default function AdminMenuPage() {
     category: "",
     prep_time_minutes: "",
   });
+  const [error, setError] = useState("");
   const supabase = createClient();
 
   const fetchItems = useCallback(async () => {
@@ -29,17 +30,25 @@ export default function AdminMenuPage() {
   }, [supabase]);
 
   useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect
     fetchItems();
   }, [fetchItems]);
 
   async function handleAdd(e: React.FormEvent) {
     e.preventDefault();
+    const price = Number(form.price);
+    const prepTime = Number(form.prep_time_minutes);
+    if (!form.name.trim() || !form.category.trim() || Number.isNaN(price) || price < 0 || Number.isNaN(prepTime) || prepTime < 1) {
+      setError("Enter a name, category, non-negative price, and prep time of at least 1 minute.");
+      return;
+    }
+    setError("");
     await supabase.from("menu_items").insert({
       name: form.name,
       description: form.description,
-      price: parseFloat(form.price),
+      price,
       category: form.category,
-      prep_time_minutes: parseInt(form.prep_time_minutes),
+      prep_time_minutes: prepTime,
       is_available: true,
     });
     setForm({ name: "", description: "", price: "", category: "", prep_time_minutes: "" });
@@ -130,6 +139,7 @@ export default function AdminMenuPage() {
             onChange={(e) => setForm({ ...form, description: e.target.value })}
             className="w-full rounded-md border bg-background px-3 py-2 text-sm"
           />
+          {error && <p className="text-sm text-destructive">{error}</p>}
           <div className="flex gap-2">
             <button
               type="submit"

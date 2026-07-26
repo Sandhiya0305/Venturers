@@ -11,8 +11,15 @@ const navItems = [
 export default async function ReceptionLayout({ children }: { children: React.ReactNode }) {
   const supabase = await createClient();
   const { data: { user } } = await supabase.auth.getUser();
+  const { data: profile } = user
+    ? await supabase
+        .from("users")
+        .select("role, email")
+        .eq("id", user.id)
+        .maybeSingle()
+    : { data: null };
 
-  if (!user || user.user_metadata?.role !== "reception") {
+  if (!user || profile?.role !== "reception") {
     redirect("/login");
   }
 
@@ -40,10 +47,10 @@ export default async function ReceptionLayout({ children }: { children: React.Re
         <div className="border-t pt-4">
           <div className="flex items-center gap-3 px-3 py-2">
             <div className="h-8 w-8 rounded-full bg-primary/10 flex items-center justify-center text-xs font-medium">
-              {user.email?.charAt(0).toUpperCase()}
+              {profile?.email?.charAt(0).toUpperCase() ?? user.email?.charAt(0).toUpperCase()}
             </div>
             <div className="flex-1 min-w-0">
-              <p className="text-sm font-medium truncate">{user.email}</p>
+              <p className="text-sm font-medium truncate">{profile?.email ?? user.email}</p>
               <p className="text-xs text-muted-foreground">Reception</p>
             </div>
           </div>
