@@ -1,0 +1,131 @@
+@import url('https://fonts.googleapis.com/css2?family=Sofia+Sans:ital,wght@0,300..900;1,300..900&display=swap');
+@import "tailwindcss";
+
+:root {
+  --canvas-cream: #F3F0EE;
+  --lifted-cream: #FCFBFA;
+  --ink-black: #141413;
+  --signal-orange: #CF4500;
+  --light-signal-orange: #F37338;
+  --slate-gray: #696969;
+}
+
+body {
+  font-family: 'Sofia Sans', system-ui, -apple-system, BlinkMacSystemFont, sans-serif;
+  background-color: var(--canvas-cream);
+  color: var(--ink-black);
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+
+/* Typography & Pill Controls */
+.mc-headline {
+  font-family: 'Sofia Sans', sans-serif;
+  font-weight: 600;
+  letter-spacing: -0.02em;
+}
+
+.mc-body {
+  font-family: 'Sofia Sans', sans-serif;
+  font-weight: 450;
+  line-height: 1.45;
+}
+
+/* Pill Primary Buttons */
+.mc-btn-primary {
+  background-color: var(--ink-black);
+  color: var(--canvas-cream);
+  border-radius: 9999px;
+  padding: 0.625rem 1.5rem;
+  font-weight: 500;
+  font-size: 0.95rem;
+  transition: all 0.2s ease;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.5rem;
+}
+
+.mc-btn-primary:hover {
+  background-color: #2b2b28;
+  transform: translateY(-1px);
+}
+
+.mc-btn-secondary {
+  background-color: #ffffff;
+  color: var(--ink-black);
+  border: 1.5px solid var(--ink-black);
+  border-radius: 9999px;
+  padding: 0.5rem 1.25rem;
+  font-weight: 500;
+  font-size: 0.9rem;
+  transition: all 0.2s ease;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.5rem;
+}
+
+.mc-btn-secondary:hover {
+  background-color: #f7f5f3;
+}
+
+.mc-btn-orange {
+  background-color: var(--signal-orange);
+  color: #ffffff;
+  border-radius: 9999px;
+  padding: 0.5rem 1.25rem;
+  font-weight: 600;
+  font-size: 0.85rem;
+  transition: all 0.2s ease;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.375rem;
+}
+
+.mc-btn-orange:hover {
+  background-color: #b53c00;
+}
+
+/* Card Surfaces */
+.mc-card {
+  background-color: #ffffff;
+  border: 1px solid rgba(20, 20, 19, 0.08);
+  border-radius: 1.5rem;
+  box-shadow: 0px 12px 32px rgba(0, 0, 0, 0.03);
+}
+
+.mc-stadium {
+  border-radius: 2.5rem;
+}
+
+/* Floating Navigation Pill */
+.mc-nav-pill {
+  background-color: rgba(255, 255, 255, 0.92);
+  backdrop-filter: blur(12px);
+  border-radius: 9999px;
+  border: 1px solid rgba(20, 20, 19, 0.08);
+  box-shadow: 0px 8px 24px rgba(0, 0, 0, 0.04);
+}
+
+/* Satellite CTA Circle button attached to circular portrait */
+.mc-satellite-btn {
+  width: 2.75rem;
+  height: 2.75rem;
+  border-radius: 9999px;
+  background-color: #ffffff;
+  color: var(--ink-black);
+  border: 1px solid rgba(20, 20, 19, 0.12);
+  box-shadow: 0px 4px 12px rgba(0, 0, 0, 0.08);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  transition: transform 0.2s ease;
+}
+
+.mc-satellite-btn:hover {
+  transform: scale(1.08);
+  background-color: var(--ink-black);
+  color: var(--canvas-cream);
+}
