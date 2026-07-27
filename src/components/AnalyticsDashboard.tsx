@@ -58,17 +58,30 @@ export const AnalyticsDashboard: React.FC<AnalyticsDashboardProps> = ({
     }
   };
 
-  const handleAskChef = (e: React.FormEvent) => {
+  const handleAskChef = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!chefQuery) return;
     setLoadingChef(true);
+    setChefAnswer('');
 
-    setTimeout(() => {
+    try {
+      const res = await fetch('/api/ai/ask-chef', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ query: chefQuery })
+      });
+      const data = await res.json();
+      if (data.answer) {
+        setChefAnswer(data.answer);
+      } else {
+        setChefAnswer('Unable to get a response from the AI assistant. Please try again.');
+      }
+    } catch (e) {
+      console.error(e);
+      setChefAnswer('An error occurred while contacting the AI analytics engine.');
+    } finally {
       setLoadingChef(false);
-      setChefAnswer(
-        `Chef Assistant Insights:\nBased on current table order velocity, your highest margin dishes are Truffle Burrata Crostini (82% gross margin) and A5 Wagyu Ribeye Steak. Recommendation: Pair Wagyu with Signature Smoked Old Fashioned to boost average table ticket size by 24%.`
-      );
-    }, 1000);
+    }
   };
 
   return (

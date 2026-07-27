@@ -306,7 +306,18 @@ export default function App() {
         pendingCallsCount={waiterCalls.filter((w) => w.status === 'pending').length}
         onSelectRoleView={handleSelectRoleView}
         onOpenAuthModal={() => setIsAuthModalOpen(true)}
-        onLogout={() => {
+        onLogout={async () => {
+          try {
+            const savedToken = localStorage.getItem('resto_session_token');
+            if (savedToken) {
+              await fetch('/api/auth/logout', {
+                method: 'POST',
+                headers: { Authorization: `Bearer ${savedToken}` }
+              });
+            }
+          } catch {
+            // best-effort logout
+          }
           localStorage.removeItem('resto_session_token');
           setCurrentUser(null);
           setCurrentRole('customer');

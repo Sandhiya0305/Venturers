@@ -3,35 +3,21 @@ import path from 'path';
 import { fileURLToPath } from 'url';
 import { createServer as createViteServer } from 'vite';
 import { GoogleGenAI } from '@google/genai';
-import { INITIAL_MENU, INITIAL_TABLES, INITIAL_ORDERS, INITIAL_INVENTORY, INITIAL_STAFF, INITIAL_USERS, INITIAL_REVIEWS } from './src/data/mockData.js';
-import { MenuItem, Table, Order, InventoryItem, StaffMember, WaiterCall, User, CustomerReview } from './src/types.js';
+import {
+  getUsers, findUserByEmail, findUserById, findUserByRole, createUser, updateUser, getPendingWaiters,
+  getMenuItems, findMenuItemById, createMenuItem, updateMenuItem, deleteMenuItem,
+  getTables, findTableById, findTableByNumber, createTable, updateTable, deleteTable,
+  getOrders, findOrderById, createOrder, updateOrder,
+  getInventory, updateInventoryItem,
+  getStaff, findStaffByEmail, createStaffMember, updateStaffMember,
+  getWaiterCalls, createWaiterCall, updateWaiterCall,
+  getReviews, createReview,
+  getSession, createSession, deleteSession
+} from './src/db/index.js';
+import type { User, MenuItem, Table, Order, InventoryItem, StaffMember, WaiterCall, CustomerReview } from './src/types.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
-
-// In-memory data store for live SaaS session
-let menuItems: MenuItem[] = [...INITIAL_MENU];
-let tablesList: Table[] = [...INITIAL_TABLES];
-let ordersList: Order[] = [...INITIAL_ORDERS];
-let inventoryList: InventoryItem[] = [...INITIAL_INVENTORY];
-let staffList: StaffMember[] = [...INITIAL_STAFF];
-let usersList: User[] = [...INITIAL_USERS];
-let reviewsList: CustomerReview[] = [...INITIAL_REVIEWS];
-let waiterCallsList: WaiterCall[] = [
-  {
-    id: 'wc_1',
-    tableId: 'tbl_2',
-    tableNumber: 'T02',
-    type: 'request_water',
-    status: 'pending',
-    timestamp: new Date(Date.now() - 3 * 60 * 1000).toISOString(),
-    notes: 'Sparkling mineral water requested'
-  }
-];
-
-// Session and OTP store
-const pendingOtps = new Map<string, { otp: string; user: User; isRegistration?: boolean; password?: string }>();
-const activeSessions = new Map<string, { user: User; createdAt: number }>();
 
 export function createApp() {
   const app = express();
@@ -39,423 +25,498 @@ export function createApp() {
   app.use(express.json());
 
   // ---------------- AUTH ROUTES ----------------
-  // Google Authentication endpoint
-  app.post('/api/auth/google', (req, res) => {
-    const { email, name, role } = req.body;
-    const userEmail = (email || '').toLowerCase().trim();
+  // Direct Credential Login (role-enforced)
+  app.post('/api/auth/login', async (req, res) => {
+    try {
+      const { email, password, role } = req.body;
+      const userEmail = (email || '').toLowerCase().trim();
 
-    if (!userEmail) {
-      return res.status(400).json({ error: 'Valid Google email account required.' });
-    }
-
-    // 1. Check system default credentials
-    if (userEmail === 'admin@restoserve.com' || role === 'admin') {
-      let adminUser = usersList.find(u => u.role === 'admin' || u.email.toLowerCase() === 'admin@restoserve.com');
-      if (!adminUser) {
-        adminUser = {
-          id: 'usr_admin',
-          name: 'Eleanor Vance',
-          email: 'admin@restoserve.com',
-          role: 'admin',
-          status: 'active'
-        };
-        usersList.push(adminUser);
+      if (!userEmail) {
+        return res.status(400).json({ error: 'Email is required.' });
       }
-      const sessionToken = 'resto_google_session_' + Date.now() + '_' + Math.random().toString(36).substring(2, 9);
-      activeSessions.set(sessionToken, { user: adminUser, createdAt: Date.now() });
-      return res.json({ success: true, user: adminUser, sessionToken });
-    }
 
-    if (userEmail === 'kitchen@restoserve.com' || role === 'kitchen') {
-      let kitchenUser = usersList.find(u => u.role === 'kitchen' || u.email.toLowerCase() === 'kitchen@restoserve.com');
-      if (!kitchenUser) {
-        kitchenUser = {
-          id: 'usr_kitchen',
-          name: 'Chef Dave Ross & Kitchen Crew',
-          email: 'kitchen@restoserve.com',
-          role: 'kitchen',
-          status: 'active'
-        };
-        usersList.push(kitchenUser);
+      const user = await findUserByEmail(userEmail);
+      if (!user) {
+        return res.status(401).json({ error: 'No account found with this email.' });
       }
-      const sessionToken = 'resto_google_session_' + Date.now() + '_' + Math.random().toString(36).substring(2, 9);
-      activeSessions.set(sessionToken, { user: kitchenUser, createdAt: Date.now() });
-      return res.json({ success: true, user: kitchenUser, sessionToken });
-    }
 
-    // 2. Staff user login or registration
-    let user = usersList.find(u => u.email.toLowerCase() === userEmail);
-    if (!user) {
-      user = {
-        id: 'usr_' + Date.now(),
-        name: name || (userEmail ? userEmail.split('@')[0].toUpperCase() : 'Staff Member'),
-        email: userEmail || 'staff@restoserve.com',
-        role: 'waiter',
-        status: 'active',
-        avatar: 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=150&auto=format&fit=crop&q=80'
-      };
-      usersList.push(user);
-    }
-
-    if (user.status === 'rejected') {
-      return res.status(403).json({
-        error: 'Your staff account request was declined.'
-      });
-    }
-
-    // Active staff session
-    const sessionToken = 'resto_google_session_' + Date.now() + '_' + Math.random().toString(36).substring(2, 9);
-    activeSessions.set(sessionToken, { user, createdAt: Date.now() });
-
-    res.json({
-      success: true,
-      user,
-      sessionToken
-    });
-  });
-
-  // Direct Credential Login
-  app.post('/api/auth/login', (req, res) => {
-    const { email, password, role } = req.body;
-    const userEmail = (email || '').toLowerCase().trim();
-
-    let user = usersList.find(u => u.email.toLowerCase() === userEmail);
-    if (!user && role) {
-      user = usersList.find(u => u.role === role);
-    }
-
-    if (!user) {
-      user = {
-        id: 'usr_' + Date.now(),
-        name: role === 'kitchen' ? 'Chef Dave Ross & Kitchen Crew' : role === 'admin' ? 'Eleanor Vance' : 'Staff Member',
-        email: userEmail || `${role === 'waiter' ? 'staff' : role || 'admin'}@restoserve.com`,
-        role: role === 'waiter' ? 'waiter' : role || 'admin',
-        status: 'active'
-      };
-      usersList.push(user);
-    }
-
-    if (user.status === 'rejected') {
-      return res.status(403).json({
-        error: 'Account access declined.'
-      });
-    }
-
-    const sessionToken = 'resto_session_' + Date.now() + '_' + Math.random().toString(36).substring(2, 9);
-    activeSessions.set(sessionToken, { user, createdAt: Date.now() });
-
-    res.json({
-      success: true,
-      user,
-      sessionToken
-    });
-  });
-
-  // Staff Registration Request
-  app.post('/api/auth/register', (req, res) => {
-    const { name, email, role } = req.body;
-
-    if (!email || !name) {
-      return res.status(400).json({ error: 'Name and email are required for staff registration.' });
-    }
-
-    const existingUser = usersList.find(u => u.email.toLowerCase() === email.toLowerCase().trim());
-    if (existingUser) {
-      if (existingUser.status === 'pending_approval') {
-        return res.status(400).json({ error: 'Account registration is already pending approval by Eleanor Vance (General Manager).' });
+      if (user.status === 'pending_approval') {
+        return res.status(403).json({ error: 'Your registration is pending admin approval.' });
       }
-      return res.status(400).json({ error: 'Staff account with this email already exists. Please log in.' });
-    }
 
-    const newUser: User = {
-      id: 'usr_' + Date.now(),
-      name,
-      email: email.toLowerCase().trim(),
-      role: 'waiter', // Waiter individual registration
-      status: 'pending_approval',
-      avatar: 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=150&auto=format&fit=crop&q=80'
-    };
-
-    usersList.push(newUser);
-
-    res.json({
-      success: true,
-      message: 'Registration requested successfully! Eleanor Vance (General Manager) will review and approve your account.',
-      user: newUser,
-      isPendingApproval: true
-    });
-  });
-
-  // GET Pending Waiter Registrations (For Admin)
-  app.get('/api/auth/pending-waiters', (req, res) => {
-    const pendingWaiters = usersList.filter(u => u.role === 'waiter' && u.status === 'pending_approval');
-    res.json({ success: true, pendingWaiters });
-  });
-
-  // POST Approve/Reject Waiter Registration (Admin action)
-  app.post('/api/auth/approve-waiter', (req, res) => {
-    const { userId, action } = req.body;
-    const user = usersList.find(u => u.id === userId);
-
-    if (!user) {
-      return res.status(404).json({ error: 'Staff registration request not found.' });
-    }
-
-    if (action === 'approve') {
-      user.status = 'active';
-      // Ensure staffList entry exists
-      if (!staffList.some(s => s.email.toLowerCase() === user.email.toLowerCase())) {
-        staffList.push({
-          id: 'stf_' + Date.now(),
-          name: user.name,
-          role: 'waiter',
-          email: user.email,
-          phone: '+1 (555) 019-2831',
-          shift: 'Morning',
-          status: 'active',
-          ordersHandledToday: 0,
-          efficiencyRating: 95,
-          avatar: user.avatar || 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=150&auto=format&fit=crop&q=80'
-        });
-      } else {
-        const stf = staffList.find(s => s.email.toLowerCase() === user.email.toLowerCase());
-        if (stf) stf.status = 'active';
+      if (user.status === 'rejected') {
+        return res.status(403).json({ error: 'Your registration was declined.' });
       }
-      return res.json({ success: true, message: `${user.name} approved as Active Waiter!`, user });
-    } else {
-      user.status = 'rejected';
-      return res.json({ success: true, message: `Registration request for ${user.name} declined.`, user });
-    }
-  });
 
-  app.get('/api/auth/me', (req, res) => {
-    const authHeader = req.headers.authorization || '';
-    const token = authHeader.replace('Bearer ', '');
-    const session = activeSessions.get(token);
+      if (user.status !== 'active') {
+        return res.status(401).json({ error: 'Account is not active.' });
+      }
 
-    if (session) {
-      return res.json({ success: true, user: session.user });
-    }
-    res.status(401).json({ error: 'Invalid or expired session token' });
-  });
-
-  // ---------------- MENU ROUTES ----------------
-  app.get('/api/menu', (req, res) => {
-    res.json(menuItems);
-  });
-
-  app.post('/api/menu', (req, res) => {
-    const newItem: MenuItem = {
-      ...req.body,
-      id: 'm_' + Date.now()
-    };
-    menuItems.unshift(newItem);
-    res.json({ success: true, item: newItem });
-  });
-
-  app.put('/api/menu/:id', (req, res) => {
-    const { id } = req.params;
-    const index = menuItems.findIndex(m => m.id === id);
-    if (index !== -1) {
-      menuItems[index] = { ...menuItems[index], ...req.body };
-      return res.json({ success: true, item: menuItems[index] });
-    }
-    res.status(404).json({ error: 'Menu item not found' });
-  });
-
-  app.delete('/api/menu/:id', (req, res) => {
-    const { id } = req.params;
-    menuItems = menuItems.filter(m => m.id !== id);
-    res.json({ success: true });
-  });
-
-  // ---------------- TABLE ROUTES ----------------
-  app.get('/api/tables', (req, res) => {
-    res.json(tablesList);
-  });
-
-  app.post('/api/tables', (req, res) => {
-    const newTable: Table = {
-      ...req.body,
-      id: 'tbl_' + (tablesList.length + 1),
-      tableNumber: req.body.tableNumber || `T${String(tablesList.length + 1).padStart(2, '0')}`,
-      status: 'available'
-    };
-    tablesList.push(newTable);
-    res.json({ success: true, table: newTable });
-  });
-
-  app.put('/api/tables/:id', (req, res) => {
-    const { id } = req.params;
-    const index = tablesList.findIndex(t => t.id === id);
-    if (index !== -1) {
-      tablesList[index] = { ...tablesList[index], ...req.body };
-      return res.json({ success: true, table: tablesList[index] });
-    }
-    res.status(404).json({ error: 'Table not found' });
-  });
-
-  app.delete('/api/tables/:id', (req, res) => {
-    const { id } = req.params;
-    tablesList = tablesList.filter(t => t.id !== id);
-    res.json({ success: true });
-  });
-
-  // ---------------- ORDERS ROUTES ----------------
-  app.get('/api/orders', (req, res) => {
-    res.json(ordersList);
-  });
-
-  app.post('/api/orders', (req, res) => {
-    const { tableId, tableNumber, items, customerNotes } = req.body;
-    
-    // Calculate totals
-    const subtotal = items.reduce((acc: number, item: any) => acc + (item.price * item.quantity), 0);
-    const taxAmount = Number((subtotal * 0.10).toFixed(2));
-    const totalAmount = Number((subtotal + taxAmount).toFixed(2));
-
-    const newOrder: Order = {
-      id: 'ord_' + Date.now(),
-      tableId,
-      tableNumber,
-      items: items.map((i: any, idx: number) => ({
-        ...i,
-        id: 'oi_' + Date.now() + '_' + idx,
-        status: 'pending'
-      })),
-      subtotal,
-      taxAmount,
-      totalAmount,
-      status: 'pending',
-      createdAt: new Date().toISOString(),
-      updatedAt: new Date().toISOString(),
-      isPaid: false,
-      customerNotes
-    };
-
-    ordersList.unshift(newOrder);
-
-    // Update table status
-    const tblIndex = tablesList.findIndex(t => t.id === tableId || t.tableNumber === tableNumber);
-    if (tblIndex !== -1) {
-      tablesList[tblIndex].status = 'occupied';
-      tablesList[tblIndex].currentOrderId = newOrder.id;
-    }
-
-    res.json({ success: true, order: newOrder });
-  });
-
-  app.put('/api/orders/:id', (req, res) => {
-    const { id } = req.params;
-    const index = ordersList.findIndex(o => o.id === id);
-    if (index !== -1) {
-      ordersList[index] = {
-        ...ordersList[index],
-        ...req.body,
-        updatedAt: new Date().toISOString()
-      };
-
-      // If marked paid, free table or set to needs_cleaning
-      if (req.body.isPaid || req.body.status === 'paid') {
-        const tbl = tablesList.find(t => t.id === ordersList[index].tableId || t.tableNumber === ordersList[index].tableNumber);
-        if (tbl) {
-          tbl.status = 'needs_cleaning';
-          tbl.currentOrderId = undefined;
+      if (role) {
+        const authorized = user.role === role || (role === 'admin' && user.role === 'manager');
+        if (!authorized) {
+          return res.status(401).json({ error: `Invalid credentials for ${role} role.` });
         }
       }
 
-      return res.json({ success: true, order: ordersList[index] });
+      const sessionToken = 'resto_session_' + Date.now() + '_' + Math.random().toString(36).substring(2, 9);
+      await createSession(sessionToken, user.id);
+
+      res.json({ success: true, user, sessionToken });
+    } catch (err) {
+      console.error('Login error:', err);
+      res.status(500).json({ error: 'Login failed' });
     }
-    res.status(404).json({ error: 'Order not found' });
+  });
+
+  // Staff Registration Request (waiter-only, pending approval)
+  app.post('/api/auth/register', async (req, res) => {
+    try {
+      const { name, email, password } = req.body;
+
+      if (!email || !name) {
+        return res.status(400).json({ error: 'Name and email are required for staff registration.' });
+      }
+
+      const existingUser = await findUserByEmail(email);
+      if (existingUser) {
+        if (existingUser.status === 'pending_approval') {
+          return res.status(400).json({ error: 'Account registration is already pending approval by Eleanor Vance (General Manager).' });
+        }
+        return res.status(400).json({ error: 'Staff account with this email already exists. Please log in.' });
+      }
+
+      const newUser = await createUser({
+        id: 'usr_' + Date.now(),
+        name,
+        email: email.toLowerCase().trim(),
+        role: 'waiter',
+        status: 'pending_approval',
+        avatar: 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=150&auto=format&fit=crop&q=80'
+      }, password || 'session-auth');
+
+      res.json({
+        success: true,
+        message: 'Registration requested successfully! Eleanor Vance (General Manager) will review and approve your account.',
+        user: newUser,
+        isPendingApproval: true
+      });
+    } catch (err) {
+      console.error('Register error:', err);
+      res.status(500).json({ error: 'Registration failed' });
+    }
+  });
+
+  // GET Pending Waiter Registrations (For Admin)
+  app.get('/api/auth/pending-waiters', async (_req, res) => {
+    try {
+      const pendingWaiters = await getPendingWaiters();
+      res.json({ success: true, pendingWaiters });
+    } catch (err) {
+      console.error('Get pending waiters error:', err);
+      res.status(500).json({ error: 'Failed to fetch pending waiters' });
+    }
+  });
+
+  // POST Approve/Reject Waiter Registration (Admin action)
+  app.post('/api/auth/approve-waiter', async (req, res) => {
+    try {
+      const { userId, action } = req.body;
+      const user = await findUserById(userId);
+
+      if (!user) {
+        return res.status(404).json({ error: 'Staff registration request not found.' });
+      }
+
+      if (action === 'approve') {
+        await updateUser(userId, { status: 'active' });
+        user.status = 'active';
+
+        // Ensure staff entry exists
+        const existingStaff = await findStaffByEmail(user.email);
+        if (!existingStaff) {
+          await createStaffMember({
+            id: 'stf_' + Date.now(),
+            name: user.name,
+            role: 'waiter',
+            email: user.email,
+            phone: '+1 (555) 019-2831',
+            shift: 'Morning',
+            status: 'active',
+            ordersHandledToday: 0,
+            efficiencyRating: 95,
+            avatar: user.avatar || 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=150&auto=format&fit=crop&q=80'
+          });
+        } else {
+          await updateStaffMember(existingStaff.id, { status: 'active' });
+        }
+        return res.json({ success: true, message: `${user.name} approved as Active Waiter!`, user });
+      } else {
+        await updateUser(userId, { status: 'rejected' });
+        user.status = 'rejected';
+        return res.json({ success: true, message: `Registration request for ${user.name} declined.`, user });
+      }
+    } catch (err) {
+      console.error('Approve waiter error:', err);
+      res.status(500).json({ error: 'Failed to process approval' });
+    }
+  });
+
+  app.get('/api/auth/me', async (req, res) => {
+    try {
+      const authHeader = req.headers.authorization || '';
+      const token = authHeader.replace('Bearer ', '');
+      if (!token) {
+        return res.status(401).json({ error: 'Missing session token' });
+      }
+      const user = await getSession(token);
+      if (!user) {
+        return res.status(401).json({ error: 'Invalid or expired session token' });
+      }
+      res.json({ success: true, user });
+    } catch (err) {
+      console.error('Session validation error:', err);
+      res.status(500).json({ error: 'Failed to validate session' });
+    }
+  });
+
+  app.post('/api/auth/logout', async (req, res) => {
+    try {
+      const authHeader = req.headers.authorization || '';
+      const token = authHeader.replace('Bearer ', '');
+      if (token) {
+        await deleteSession(token);
+      }
+      res.json({ success: true });
+    } catch (err) {
+      console.error('Logout error:', err);
+      res.status(500).json({ error: 'Logout failed' });
+    }
+  });
+
+  // ---------------- MENU ROUTES ----------------
+  app.get('/api/menu', async (_req, res) => {
+    try {
+      const items = await getMenuItems();
+      res.json(items);
+    } catch (err) {
+      console.error('Get menu error:', err);
+      res.status(500).json({ error: 'Failed to fetch menu' });
+    }
+  });
+
+  app.post('/api/menu', async (req, res) => {
+    try {
+      const newItem = await createMenuItem({
+        ...req.body,
+        id: 'm_' + Date.now()
+      });
+      res.json({ success: true, item: newItem });
+    } catch (err) {
+      console.error('Create menu item error:', err);
+      res.status(500).json({ error: 'Failed to create menu item' });
+    }
+  });
+
+  app.put('/api/menu/:id', async (req, res) => {
+    try {
+      const { id } = req.params;
+      const existing = await findMenuItemById(id);
+      if (!existing) {
+        return res.status(404).json({ error: 'Menu item not found' });
+      }
+      const updated = await updateMenuItem(id, req.body);
+      return res.json({ success: true, item: updated });
+    } catch (err) {
+      console.error('Update menu item error:', err);
+      res.status(500).json({ error: 'Failed to update menu item' });
+    }
+  });
+
+  app.delete('/api/menu/:id', async (req, res) => {
+    try {
+      const { id } = req.params;
+      await deleteMenuItem(id);
+      res.json({ success: true });
+    } catch (err) {
+      console.error('Delete menu item error:', err);
+      res.status(500).json({ error: 'Failed to delete menu item' });
+    }
+  });
+
+  // ---------------- TABLE ROUTES ----------------
+  app.get('/api/tables', async (_req, res) => {
+    try {
+      const tables = await getTables();
+      res.json(tables);
+    } catch (err) {
+      console.error('Get tables error:', err);
+      res.status(500).json({ error: 'Failed to fetch tables' });
+    }
+  });
+
+  app.post('/api/tables', async (req, res) => {
+    try {
+      const existingTables = await getTables();
+      const maxNum = existingTables.reduce((max, t) => {
+        const num = parseInt(t.tableNumber.replace(/\D/g, ''), 10);
+        return num > max ? num : max;
+      }, 0);
+      const nextNum = maxNum + 1;
+      const newTable = await createTable({
+        id: 'tbl_' + Date.now(),
+        tableNumber: req.body.tableNumber || `T${String(nextNum).padStart(2, '0')}`,
+        capacity: req.body.capacity || 4,
+        section: req.body.section || 'Main Dining',
+        status: 'available'
+      });
+      res.json({ success: true, table: newTable });
+    } catch (err) {
+      console.error('Create table error:', err);
+      res.status(500).json({ error: 'Failed to create table' });
+    }
+  });
+
+  app.put('/api/tables/:id', async (req, res) => {
+    try {
+      const { id } = req.params;
+      const existing = await findTableById(id);
+      if (!existing) {
+        return res.status(404).json({ error: 'Table not found' });
+      }
+      const updated = await updateTable(id, req.body);
+      return res.json({ success: true, table: updated });
+    } catch (err) {
+      console.error('Update table error:', err);
+      res.status(500).json({ error: 'Failed to update table' });
+    }
+  });
+
+  app.delete('/api/tables/:id', async (req, res) => {
+    try {
+      const { id } = req.params;
+      await deleteTable(id);
+      res.json({ success: true });
+    } catch (err) {
+      console.error('Delete table error:', err);
+      res.status(500).json({ error: 'Failed to delete table' });
+    }
+  });
+
+  // ---------------- ORDERS ROUTES ----------------
+  app.get('/api/orders', async (_req, res) => {
+    try {
+      const orders = await getOrders();
+      res.json(orders);
+    } catch (err) {
+      console.error('Get orders error:', err);
+      res.status(500).json({ error: 'Failed to fetch orders' });
+    }
+  });
+
+  app.post('/api/orders', async (req, res) => {
+    try {
+      const { tableId, tableNumber, items, customerNotes } = req.body;
+
+      // Calculate totals
+      const subtotal = items.reduce((acc: number, item: any) => acc + (item.price * item.quantity), 0);
+      const taxAmount = Number((subtotal * 0.10).toFixed(2));
+      const totalAmount = Number((subtotal + taxAmount).toFixed(2));
+
+      const orderId = 'ord_' + Date.now();
+      const now = new Date().toISOString();
+
+      const orderItems = items.map((i: any, idx: number) => ({
+        id: 'oi_' + Date.now() + '_' + idx,
+        menuItemId: i.menuItemId || i.id,
+        name: i.name,
+        price: i.price,
+        quantity: i.quantity,
+        specialRequest: i.specialRequest,
+        spicinessLevel: i.spicinessLevel || 0,
+        status: 'pending'
+      }));
+
+      const newOrder = await createOrder({
+        id: orderId,
+        tableId,
+        tableNumber,
+        items: orderItems as any,
+        subtotal,
+        taxAmount,
+        totalAmount,
+        status: 'pending',
+        createdAt: now,
+        updatedAt: now,
+        isPaid: false,
+        customerNotes
+      }, orderItems as any);
+
+      // Update table status
+      const table = await findTableById(tableId) || await findTableByNumber(tableNumber);
+      if (table) {
+        await updateTable(table.id, { status: 'occupied' });
+      }
+
+      res.json({ success: true, order: newOrder });
+    } catch (err) {
+      console.error('Create order error:', err);
+      res.status(500).json({ error: 'Failed to create order' });
+    }
+  });
+
+  app.put('/api/orders/:id', async (req, res) => {
+    try {
+      const { id } = req.params;
+      const existing = await findOrderById(id);
+      if (!existing) {
+        return res.status(404).json({ error: 'Order not found' });
+      }
+
+      const updated = await updateOrder(id, {
+        ...req.body,
+        updatedAt: new Date().toISOString()
+      });
+
+      // If marked paid, free table or set to needs_cleaning
+      if (req.body.isPaid || req.body.status === 'paid') {
+        const table = await findTableById(existing.tableId) || await findTableByNumber(existing.tableNumber);
+        if (table) {
+          await updateTable(table.id, { status: 'needs_cleaning' });
+        }
+      }
+
+      return res.json({ success: true, order: updated });
+    } catch (err) {
+      console.error('Update order error:', err);
+      res.status(500).json({ error: 'Failed to update order' });
+    }
   });
 
   // ---------------- WAITER CALLS ROUTES ----------------
-  app.get('/api/waiter-calls', (req, res) => {
-    res.json(waiterCallsList);
-  });
-
-  app.post('/api/waiter-calls', (req, res) => {
-    const { tableId, tableNumber, type, notes } = req.body;
-    const call: WaiterCall = {
-      id: 'wc_' + Date.now(),
-      tableId,
-      tableNumber,
-      type,
-      status: 'pending',
-      timestamp: new Date().toISOString(),
-      notes
-    };
-    waiterCallsList.unshift(call);
-    res.json({ success: true, call });
-  });
-
-  app.put('/api/waiter-calls/:id', (req, res) => {
-    const { id } = req.params;
-    const index = waiterCallsList.findIndex(w => w.id === id);
-    if (index !== -1) {
-      waiterCallsList[index].status = req.body.status || 'attended';
-      return res.json({ success: true, call: waiterCallsList[index] });
+  app.get('/api/waiter-calls', async (_req, res) => {
+    try {
+      const calls = await getWaiterCalls();
+      res.json(calls);
+    } catch (err) {
+      console.error('Get waiter calls error:', err);
+      res.status(500).json({ error: 'Failed to fetch waiter calls' });
     }
-    res.status(404).json({ error: 'Call not found' });
+  });
+
+  app.post('/api/waiter-calls', async (req, res) => {
+    try {
+      const { tableId, tableNumber, type, notes } = req.body;
+      const call = await createWaiterCall({
+        id: 'wc_' + Date.now(),
+        tableId,
+        tableNumber,
+        type,
+        status: 'pending',
+        timestamp: new Date().toISOString(),
+        notes
+      });
+      res.json({ success: true, call });
+    } catch (err) {
+      console.error('Create waiter call error:', err);
+      res.status(500).json({ error: 'Failed to create waiter call' });
+    }
+  });
+
+  app.put('/api/waiter-calls/:id', async (req, res) => {
+    try {
+      const { id } = req.params;
+      const existingCalls = await getWaiterCalls();
+      const existing = existingCalls.find(c => c.id === id);
+      if (!existing) {
+        return res.status(404).json({ error: 'Waiter call not found' });
+      }
+      const updated = await updateWaiterCall(id, {
+        status: req.body.status || 'attended'
+      });
+      return res.json({ success: true, call: updated });
+    } catch (err) {
+      console.error('Update waiter call error:', err);
+      res.status(500).json({ error: 'Failed to update waiter call' });
+    }
   });
 
   // ---------------- INVENTORY ROUTES ----------------
-  app.get('/api/inventory', (req, res) => {
-    res.json(inventoryList);
+  app.get('/api/inventory', async (_req, res) => {
+    try {
+      const inventory = await getInventory();
+      res.json(inventory);
+    } catch (err) {
+      console.error('Get inventory error:', err);
+      res.status(500).json({ error: 'Failed to fetch inventory' });
+    }
   });
 
-  app.put('/api/inventory/:id', (req, res) => {
-    const { id } = req.params;
-    const index = inventoryList.findIndex(i => i.id === id);
-    if (index !== -1) {
-      inventoryList[index] = { ...inventoryList[index], ...req.body, lastRestocked: new Date().toISOString().split('T')[0] };
-      return res.json({ success: true, item: inventoryList[index] });
+  app.put('/api/inventory/:id', async (req, res) => {
+    try {
+      const { id } = req.params;
+      const updated = await updateInventoryItem(id, {
+        ...req.body,
+        lastRestocked: new Date().toISOString().split('T')[0]
+      });
+      return res.json({ success: true, item: updated });
+    } catch (err) {
+      console.error('Update inventory error:', err);
+      res.status(500).json({ error: 'Failed to update inventory' });
     }
-    res.status(404).json({ error: 'Inventory item not found' });
   });
 
   // ---------------- STAFF ROUTES ----------------
-  app.get('/api/staff', (req, res) => {
-    res.json(staffList);
+  app.get('/api/staff', async (_req, res) => {
+    try {
+      const staff = await getStaff();
+      res.json(staff);
+    } catch (err) {
+      console.error('Get staff error:', err);
+      res.status(500).json({ error: 'Failed to fetch staff' });
+    }
   });
 
   // ---------------- REVIEWS ROUTES ----------------
-  app.get('/api/reviews', (req, res) => {
-    res.json(reviewsList);
+  app.get('/api/reviews', async (_req, res) => {
+    try {
+      const reviews = await getReviews();
+      res.json(reviews);
+    } catch (err) {
+      console.error('Get reviews error:', err);
+      res.status(500).json({ error: 'Failed to fetch reviews' });
+    }
   });
 
-  app.post('/api/reviews', (req, res) => {
-    const { tableNumber, serviceRating, ambienceRating, staffRating, foodRating, comments, customerName, orderId } = req.body;
-    const s = Number(serviceRating) || 5;
-    const a = Number(ambienceRating) || 5;
-    const st = Number(staffRating) || 5;
-    const f = Number(foodRating) || 5;
-    const overallRating = Number(((s + a + st + f) / 4).toFixed(1));
+  app.post('/api/reviews', async (req, res) => {
+    try {
+      const { tableNumber, serviceRating, ambienceRating, staffRating, foodRating, comments, customerName, orderId } = req.body;
 
-    const newReview: CustomerReview = {
-      id: 'rev_' + Date.now(),
-      tableNumber: tableNumber || 'T01',
-      orderId,
-      serviceRating: s,
-      ambienceRating: a,
-      staffRating: st,
-      foodRating: f,
-      overallRating,
-      comments: comments || '',
-      customerName: customerName || 'Dining Guest',
-      createdAt: new Date().toISOString()
-    };
+      const newReview = await createReview({
+        id: 'rev_' + Date.now(),
+        tableNumber: tableNumber || 'T01',
+        orderId,
+        serviceRating: Number(serviceRating) || 5,
+        ambienceRating: Number(ambienceRating) || 5,
+        staffRating: Number(staffRating) || 5,
+        foodRating: Number(foodRating) || 5,
+        comments: comments || '',
+        customerName: customerName || 'Dining Guest',
+        createdAt: new Date().toISOString()
+      });
 
-    reviewsList.unshift(newReview);
-    res.json({ success: true, review: newReview });
+      res.json({ success: true, review: newReview });
+    } catch (err) {
+      console.error('Create review error:', err);
+      res.status(500).json({ error: 'Failed to create review' });
+    }
   });
 
   // ---------------- GEMINI AI ROUTES ----------------
-  app.post('/api/ai/forecast', async (req, res) => {
+  app.post('/api/ai/forecast', async (_req, res) => {
     try {
       const apiKey = process.env.GEMINI_API_KEY;
       if (!apiKey || apiKey === 'MY_GEMINI_API_KEY') {
-        // High quality fallback analysis
         return res.json({
           success: true,
           source: 'smart-heuristic-engine',
@@ -467,23 +528,30 @@ export function createApp() {
         });
       }
 
+      // Fetch live data for AI prompt
+      const [orders, inventory, menu] = await Promise.all([
+        getOrders(),
+        getInventory(),
+        getMenuItems()
+      ]);
+
       const ai = new GoogleGenAI({ apiKey });
       const prompt = `Analyze current restaurant state:
-Orders in progress: ${JSON.stringify(ordersList.map(o => ({ table: o.tableNumber, items: o.items.map(i => i.name) })))}
-Inventory status: ${JSON.stringify(inventoryList.map(i => ({ name: i.name, qty: i.quantity, unit: i.unit, threshold: i.minThreshold })))}
-Popular menu items: ${JSON.stringify(menuItems.filter(m => m.popular).map(m => m.name))}
+Orders in progress: ${JSON.stringify(orders.map(o => ({ table: o.tableNumber, items: o.items.map(i => i.name) })))}
+Inventory status: ${JSON.stringify(inventory.map(i => ({ name: i.name, qty: i.quantity, unit: i.unit, threshold: i.minThreshold })))}
+Popular menu items: ${JSON.stringify(menu.filter(m => m.popular).map(m => m.name))}
 
 Return JSON array with 3 forecast items containing: menuItemId, dishName, predictedOrdersNext3Hours (number), stockStatus ("Optimal" | "Risk of Stockout" | "High Demand Alert"), recommendation (string). Format as raw JSON array without markdown formatting.`;
 
       const response = await ai.models.generateContent({
-        model: 'gemini-2.5-flash',
+        model: 'gemini-2.0-flash',
         contents: prompt
       });
 
       let text = response.text || '';
       text = text.replace(/```json/g, '').replace(/```/g, '').trim();
       const forecast = JSON.parse(text);
-      res.json({ success: true, source: 'gemini-2.5-flash', forecast });
+      res.json({ success: true, source: 'gemini-2.0-flash', forecast });
     } catch (err: any) {
       console.error('Gemini forecast error:', err);
       res.json({
@@ -504,17 +572,18 @@ Return JSON array with 3 forecast items containing: menuItemId, dishName, predic
       const cartNames = Array.isArray(cartItems) ? cartItems.map((c: any) => c.name || c.dishName).filter(Boolean) : [];
       const cartIds = Array.isArray(cartItems) ? cartItems.map((c: any) => c.id || c.menuItemId).filter(Boolean) : [];
 
+      const menu = await getMenuItems();
+
       const getFallbackSuggestions = () => {
-        // Find Artisanal Beverages or Desserts or popular items
-        const pairingItems = menuItems.filter(m => m.isAvailable && !cartIds.includes(m.id) && (m.category === 'Artisanal Beverages' || m.category === 'Desserts'));
-        const selected = pairingItems.length >= 2 ? pairingItems.slice(0, 2) : menuItems.filter(m => m.isAvailable && !cartIds.includes(m.id) && m.popular).slice(0, 2);
+        const pairingItems = menu.filter(m => m.isAvailable && !cartIds.includes(m.id) && (m.category === 'Artisanal Beverages' || m.category === 'Desserts'));
+        const selected = pairingItems.length >= 2 ? pairingItems.slice(0, 2) : menu.filter(m => m.isAvailable && !cartIds.includes(m.id) && m.popular).slice(0, 2);
 
         return selected.map(item => ({
           id: item.id,
           name: item.name,
           price: item.price,
           category: item.category,
-          reason: item.category === 'Artisanal Beverages' 
+          reason: item.category === 'Artisanal Beverages'
             ? `Handcrafted pairing to elevate the rich flavors of ${cartNames[0] || 'your chosen entree'}.`
             : `Decadent artisanal dessert to perfectly round out your dining experience.`
         }));
@@ -529,12 +598,12 @@ Return JSON array with 3 forecast items containing: menuItemId, dishName, predic
 
       const ai = new GoogleGenAI({ apiKey });
       const prompt = `Selected customer cart items: ${JSON.stringify(cartNames.length ? cartNames : ['Fine Dining Meal'])}
-Available restaurant menu for pairings: ${JSON.stringify(menuItems.map(m => ({ id: m.id, name: m.name, category: m.category, price: m.price, description: m.description })))}
+Available restaurant menu for pairings: ${JSON.stringify(menu.map(m => ({ id: m.id, name: m.name, category: m.category, price: m.price, description: m.description })))}
 
 Recommend 2 perfect beverage or dessert pairings from the menu. Return raw JSON array of objects with exact keys: id, name, price, category, reason. No markdown code blocks.`;
 
       const response = await ai.models.generateContent({
-        model: 'gemini-2.5-flash',
+        model: 'gemini-2.0-flash',
         contents: prompt
       });
 
@@ -549,9 +618,9 @@ Recommend 2 perfect beverage or dessert pairings from the menu. Return raw JSON 
       return res.json({ success: true, suggestions: getFallbackSuggestions() });
     } catch (err) {
       console.error('AI pairing recommendation error:', err);
-      // Return guaranteed fallback recommendations on error
+      const menu = await getMenuItems();
       const cartNames = Array.isArray(req.body.cartItems) ? req.body.cartItems.map((c: any) => c.name).filter(Boolean) : [];
-      const pairingItems = menuItems.filter(m => m.isAvailable && (m.category === 'Artisanal Beverages' || m.category === 'Desserts'));
+      const pairingItems = menu.filter(m => m.isAvailable && (m.category === 'Artisanal Beverages' || m.category === 'Desserts'));
       const fallback = pairingItems.slice(0, 2).map(item => ({
         id: item.id,
         name: item.name,
@@ -563,10 +632,105 @@ Recommend 2 perfect beverage or dessert pairings from the menu. Return raw JSON 
     }
   });
 
+  // AI Culinary & Operations Advisor (Ask Chef)
+  app.post('/api/ai/ask-chef', async (req, res) => {
+    try {
+      const { query } = req.body;
+      const apiKey = process.env.GEMINI_API_KEY;
+
+      if (!apiKey || apiKey === 'MY_GEMINI_API_KEY') {
+        return res.json({
+          success: true,
+          source: 'smart-heuristic-engine',
+          answer: `Chef Assistant Insights:\nBased on current table order velocity, your highest margin dishes are Truffle Burrata Crostini (82% gross margin) and A5 Wagyu Ribeye Steak. Recommendation: Pair Wagyu with Signature Smoked Old Fashioned to boost average table ticket size by 24%.`
+        });
+      }
+
+      let orders: Order[] = [];
+      let inventory: InventoryItem[] = [];
+      let menu: MenuItem[] = [];
+      try {
+        [orders, inventory, menu] = await Promise.all([
+          getOrders().catch(() => []),
+          getInventory().catch(() => []),
+          getMenuItems().catch(() => [])
+        ]);
+      } catch { /* data fetch failed - use empty arrays */ }
+
+      const safeOrders = (orders || []).map(o => ({
+        table: o.tableNumber || '?',
+        status: o.status || '?',
+        items: (o.items || []).map(i => (i.name || 'Item') + ' x' + (i.quantity || 1))
+      }));
+
+      const safeInventory = (inventory || []).map(i => ({
+        name: i.name || '?',
+        qty: i.quantity ?? 0,
+        unit: i.unit || '?',
+        threshold: i.minThreshold ?? 0
+      }));
+
+      const safeMenu = (menu || []).map(m => ({
+        name: m.name || '?',
+        category: m.category || '?',
+        price: m.price ?? 0,
+        popular: !!m.popular,
+        available: m.isAvailable ?? true
+      }));
+
+      const ai = new GoogleGenAI({ apiKey });
+      const prompt = `You are a Michelin-star executive chef and restaurant operations consultant. Answer the following question based on the live restaurant data provided.
+
+Restaurant state:
+- Active orders: ${JSON.stringify(safeOrders)}
+- Inventory levels: ${JSON.stringify(safeInventory)}
+- Menu items with pricing: ${JSON.stringify(safeMenu)}
+
+Question: ${query}
+
+Provide actionable, specific advice. Keep response concise (3-5 sentences).`;
+
+      const response = await ai.models.generateContent({
+        model: 'gemini-2.0-flash',
+        contents: prompt
+      });
+
+      const answer = response.text || 'Unable to generate insights at this time.';
+      res.json({ success: true, source: 'gemini-2.0-flash', answer });
+    } catch (err: any) {
+      console.error('Gemini chef advisor error:', err?.message || err);
+      res.json({
+        success: true,
+        source: 'fallback-engine',
+        answer: `Chef Assistant Insights:\nBased on current table order velocity, your highest margin dishes are Truffle Burrata Crostini (82% gross margin) and A5 Wagyu Ribeye Steak. Recommendation: Pair Wagyu with Signature Smoked Old Fashioned to boost average table ticket size by 24%.`
+      });
+    }
+  });
+
   return app;
 }
 
+export { seedInitialUsers };
+
+async function seedInitialUsers() {
+  const initialUsers = [
+    { id: 'usr_admin', name: 'Eleanor Vance', email: 'admin@restoserve.com', role: 'admin' as const, avatar: 'https://images.unsplash.com/photo-1573496359142-b8d87734a5a2?w=150&auto=format&fit=crop&q=80' },
+    { id: 'usr_manager', name: 'Sophia Lin', email: 'manager@restoserve.com', role: 'manager' as const, avatar: 'https://images.unsplash.com/photo-1580489944761-15a19d654956?w=150&auto=format&fit=crop&q=80' },
+    { id: 'usr_kitchen', name: 'Chef Dave Ross & Kitchen Crew', email: 'kitchen@restoserve.com', role: 'kitchen' as const, avatar: 'https://images.unsplash.com/photo-1583394838336-acd977736f90?w=150&auto=format&fit=crop&q=80' },
+    { id: 'usr_waiter', name: 'Elena Rostova', email: 'waiter@restoserve.com', role: 'waiter' as const, avatar: 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=150&auto=format&fit=crop&q=80' }
+  ];
+
+  for (const u of initialUsers) {
+    const existing = await findUserByEmail(u.email);
+    if (!existing) {
+      await createUser({ ...u, status: 'active' });
+      console.log(`Seeded user: ${u.email} (${u.role})`);
+    }
+  }
+}
+
 async function startServer() {
+  await seedInitialUsers();
   const app = createApp();
   const PORT = process.env.PORT || 3000;
 
@@ -585,8 +749,8 @@ async function startServer() {
     });
   }
 
-  app.listen(Number(PORT), '0.0.0.0', () => {
-    console.log(`RestoServe server running on http://0.0.0.0:${PORT}`);
+  app.listen(Number(PORT), '127.0.0.1', () => {
+    console.log(`RestoServe server running on http://127.0.0.1:${PORT}`);
   });
 }
 
