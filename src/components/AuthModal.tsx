@@ -19,14 +19,8 @@ export const AuthModal: React.FC<AuthModalProps> = ({
   const initialRole: UserRole = (requestedRole === 'manager' ? 'admin' : (requestedRole ?? 'admin')) as UserRole;
   const [selectedRole, setSelectedRole] = useState<UserRole>(initialRole);
   
-  const getEmailForRole = (role: UserRole) => {
-    if (role === 'admin' || role === 'manager') return 'admin@restoserve.com';
-    if (role === 'kitchen') return 'kitchen@restoserve.com';
-    return 'staff@restoserve.com';
-  };
-
-  const [email, setEmail] = useState(getEmailForRole(initialRole));
-  const [password, setPassword] = useState('password123');
+  const [email, setEmail] = useState('');
+  const [password, setPassword] = useState('');
 
   // Google Account chooser overlay
   const [isGoogleOverlayOpen, setIsGoogleOverlayOpen] = useState(false);
@@ -41,7 +35,6 @@ export const AuthModal: React.FC<AuthModalProps> = ({
 
   const handleRoleSelect = (r: UserRole) => {
     setSelectedRole(r);
-    setEmail(getEmailForRole(r));
     setError('');
   };
 
@@ -51,8 +44,8 @@ export const AuthModal: React.FC<AuthModalProps> = ({
     setLoading(true);
 
     try {
-      const emailToUse = gEmail || customGoogleEmail || 'staff@restoserve.com';
-      const nameToUse = gName || customGoogleName || 'Staff Member';
+      const emailToUse = gEmail || customGoogleEmail;
+      const nameToUse = gName || customGoogleName;
 
       const res = await fetch('/api/auth/google', {
         method: 'POST',
@@ -196,7 +189,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
                 required
-                placeholder={getEmailForRole(selectedRole)}
+                placeholder="you@example.com"
                 className="w-full bg-white border border-[#141413]/15 rounded-2xl pl-10 pr-3 py-2.5 text-xs text-[#141413] focus:outline-none focus:border-[#141413] focus:ring-2 focus:ring-[#141413]"
               />
             </div>

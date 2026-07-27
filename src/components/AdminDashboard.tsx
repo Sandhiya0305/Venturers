@@ -20,6 +20,8 @@ interface AdminDashboardProps {
   onUpdateInventory: (id: string, qty: number) => void;
 }
 
+const APP_BASE_URL = import.meta.env.VITE_APP_URL || window.location.origin;
+
 export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   menu,
   tables,
@@ -107,8 +109,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   // Generate QR Code for single table view
   useEffect(() => {
     if (selectedQRTable) {
-      const appBaseUrl = window.location.origin;
-      const targetUrl = `${appBaseUrl}?table=${selectedQRTable.tableNumber}`;
+      const targetUrl = `${APP_BASE_URL}?table=${selectedQRTable.tableNumber}`;
 
       QRCode.toDataURL(targetUrl, { width: 300, margin: 2, color: { dark: '#000000', light: '#ffffff' } }, (err, url) => {
         if (!err) setQrCanvasUrl(url);
@@ -118,8 +119,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
 
   // Download single table QR PNG
   const handleDownloadSingleQR = (tbl: Table) => {
-    const appBaseUrl = window.location.origin;
-    const targetUrl = `${appBaseUrl}?table=${tbl.tableNumber}`;
+    const targetUrl = `${APP_BASE_URL}?table=${tbl.tableNumber}`;
 
     QRCode.toDataURL(targetUrl, { width: 600, margin: 2 }, (err, url) => {
       if (!err) {
@@ -134,7 +134,6 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   // Batch Download ALL Tables QR PDF Sheet
   const handleBatchDownloadQRPDF = async () => {
     const doc = new jsPDF();
-    const appBaseUrl = window.location.origin;
 
     // Header
     doc.setFillColor(20, 20, 20);
@@ -153,7 +152,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
 
     for (let i = 0; i < tables.length; i++) {
       const tbl = tables[i];
-      const targetUrl = `${appBaseUrl}?table=${tbl.tableNumber}`;
+      const targetUrl = `${APP_BASE_URL}?table=${tbl.tableNumber}`;
       const qrDataUrl = await QRCode.toDataURL(targetUrl, { width: 300, margin: 1 });
 
       // Card box
