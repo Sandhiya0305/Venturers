@@ -287,16 +287,13 @@ function mapTable(row: Record<string, unknown>): Table {
 export async function getOrders(): Promise<Order[]> {
   const { data: orders, error } = await supabase
     .from('orders')
-    .select('*')
+    .select('*, order_items(*)')
     .order('created_at', { ascending: false });
   if (error) throw error;
-
-  const result: Order[] = [];
-  for (const order of orders) {
-    const items = await getOrderItems(order.id);
-    result.push(mapOrder(order, items));
-  }
-  return result;
+  return orders.map((order: Record<string, unknown>) => {
+    const items = (order.order_items as Record<string, unknown>[] || []).map(mapOrderItem);
+    return mapOrder(order, items);
+  });
 }
 
 export async function findOrderById(id: string): Promise<Order | null> {
@@ -312,7 +309,7 @@ export async function findOrderById(id: string): Promise<Order | null> {
 
 export async function createOrder(
   order: Order,
-  items: Array<{ id: string; menuItemId: string; name: string; price: number; quantity: number; specialRequest?: string; status: string }>
+  items: Array<{ id: string; menuItemId: string; name: string; price: number; quantity: number; specialRequest?: string; spicinessLevel?: number; status: string }>
 ): Promise<Order> {
   const { error: orderError } = await supabase
     .from('orders')
@@ -343,12 +340,14 @@ export async function createOrder(
         unit_price: item.price,
         quantity: item.quantity,
         special_request: item.specialRequest || null,
+        spiciness_level: item.spicinessLevel || 0,
         status: item.status
       })));
     if (itemsError) throw itemsError;
   }
 
-  return order;
+  // Fetch complete order with items
+  return (await findOrderById(order.id)) || order;
 }
 
 export async function updateOrder(id: string, updates: Partial<Order>): Promise<Order> {
@@ -411,6 +410,7 @@ function mapOrderItem(row: Record<string, unknown>): OrderItem {
     price: Number(row.unit_price),
     quantity: row.quantity as number,
     specialRequest: row.special_request as string | undefined,
+    spicinessLevel: row.spiciness_level as number | undefined,
     status: row.status as OrderItem['status']
   };
 }

@@ -77,6 +77,7 @@ CREATE TABLE order_items (
   unit_price DECIMAL(10, 2) NOT NULL,
   quantity INT NOT NULL DEFAULT 1,
   special_request TEXT,
+  spiciness_level INT DEFAULT 0,
   status VARCHAR(32) DEFAULT 'pending'
 );
 
@@ -182,15 +183,15 @@ INSERT INTO orders (id, table_id, table_number, subtotal, tax_amount, total_amou
 ('ord_103', 'tbl_5', 'T05', 5710.00, 571.00, 6281.00, 'pending', FALSE, NULL, NOW() - INTERVAL '6 minutes', NOW() - INTERVAL '6 minutes');
 
 -- Seed Order Items
-INSERT INTO order_items (id, order_id, menu_item_id, item_name, unit_price, quantity, special_request, status) VALUES
-('oi1', 'ord_101', 'm1', 'Truffle Burrata Crostini', 420.00, 1, NULL, 'served'),
-('oi2', 'ord_101', 'm3', 'A5 Wagyu Ribeye Steak (8oz)', 2450.00, 1, 'Medium Rare', 'cooking'),
-('oi3', 'ord_101', 'm10', 'Signature Smoked Old Fashioned', 650.00, 2, NULL, 'served'),
-('oi4', 'ord_102', 'm5', 'Truffle & Wild Mushroom Tartufata Pizza', 750.00, 2, NULL, 'ready'),
-('oi5', 'ord_102', 'm2', 'Crispy Calamari Fritti', 480.00, 1, NULL, 'ready'),
-('oi6', 'ord_103', 'm4', 'Pan-Seared Chilean Sea Bass', 1850.00, 2, NULL, 'pending'),
-('oi7', 'ord_103', 'm7', 'Handcrafted Lobster & Saffron Fettuccine', 1250.00, 1, NULL, 'pending'),
-('oi8', 'ord_103', 'm9', 'Smoked Vanilla Bean Tiramisu', 380.00, 2, NULL, 'pending');
+INSERT INTO order_items (id, order_id, menu_item_id, item_name, unit_price, quantity, special_request, spiciness_level, status) VALUES
+('oi1', 'ord_101', 'm1', 'Truffle Burrata Crostini', 420.00, 1, NULL, 0, 'served'),
+('oi2', 'ord_101', 'm3', 'A5 Wagyu Ribeye Steak (8oz)', 2450.00, 1, 'Medium Rare', 0, 'cooking'),
+('oi3', 'ord_101', 'm10', 'Signature Smoked Old Fashioned', 650.00, 2, NULL, 0, 'served'),
+('oi4', 'ord_102', 'm5', 'Truffle & Wild Mushroom Tartufata Pizza', 750.00, 2, NULL, 0, 'ready'),
+('oi5', 'ord_102', 'm2', 'Crispy Calamari Fritti', 480.00, 1, NULL, 1, 'ready'),
+('oi6', 'ord_103', 'm4', 'Pan-Seared Chilean Sea Bass', 1850.00, 2, NULL, 0, 'pending'),
+('oi7', 'ord_103', 'm7', 'Handcrafted Lobster & Saffron Fettuccine', 1250.00, 1, NULL, 0, 'pending'),
+('oi8', 'ord_103', 'm9', 'Smoked Vanilla Bean Tiramisu', 380.00, 2, NULL, 0, 'pending');
 
 -- Seed Inventory
 INSERT INTO inventory (id, name, category, quantity, unit, min_threshold, cost_per_unit, last_restocked) VALUES

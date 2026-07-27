@@ -272,9 +272,8 @@ export function createApp() {
   app.put('/api/menu/:id', async (req, res) => {
     try {
       const { id } = req.params;
-      const existing = await getMenuItems();
-      const found = existing.find(m => m.id === id);
-      if (!found) {
+      const existing = await findMenuItemById(id);
+      if (!existing) {
         return res.status(404).json({ error: 'Menu item not found' });
       }
       const updated = await updateMenuItem(id, req.body);
@@ -310,9 +309,14 @@ export function createApp() {
   app.post('/api/tables', async (req, res) => {
     try {
       const existingTables = await getTables();
+      const maxNum = existingTables.reduce((max, t) => {
+        const num = parseInt(t.tableNumber.replace(/\D/g, ''), 10);
+        return num > max ? num : max;
+      }, 0);
+      const nextNum = maxNum + 1;
       const newTable = await createTable({
-        id: 'tbl_' + (existingTables.length + 1),
-        tableNumber: req.body.tableNumber || `T${String(existingTables.length + 1).padStart(2, '0')}`,
+        id: 'tbl_' + Date.now(),
+        tableNumber: req.body.tableNumber || `T${String(nextNum).padStart(2, '0')}`,
         capacity: req.body.capacity || 4,
         section: req.body.section || 'Main Dining',
         status: 'available'
@@ -380,6 +384,7 @@ export function createApp() {
         price: i.price,
         quantity: i.quantity,
         specialRequest: i.specialRequest,
+        spicinessLevel: i.spicinessLevel || 0,
         status: 'pending'
       }));
 
@@ -472,6 +477,11 @@ export function createApp() {
   app.put('/api/waiter-calls/:id', async (req, res) => {
     try {
       const { id } = req.params;
+      const existingCalls = await getWaiterCalls();
+      const existing = existingCalls.find(c => c.id === id);
+      if (!existing) {
+        return res.status(404).json({ error: 'Waiter call not found' });
+      }
       const updated = await updateWaiterCall(id, {
         status: req.body.status || 'attended'
       });
