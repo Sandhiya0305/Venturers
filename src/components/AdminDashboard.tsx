@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { MenuItem, Table, InventoryItem, StaffMember, DietaryType, TableSection, User, Order, AIDemandForecast } from '../types';
-import { Plus, Trash2, Edit3, QrCode, Download, Printer, Shield, AlertTriangle, CheckCircle2, XCircle, UserCheck, Clock, BarChart3, UtensilsCrossed, Boxes, Users, LayoutDashboard } from 'lucide-react';
+import { Plus, Trash2, Edit3, QrCode, Download, Printer, Shield, AlertTriangle, CheckCircle2, XCircle, UserCheck, Clock, BarChart3, UtensilsCrossed, Boxes, Users, LayoutDashboard, ArrowRight } from 'lucide-react';
 import QRCode from 'qrcode';
 import { jsPDF } from 'jspdf';
 import { AnalyticsDashboard } from './AnalyticsDashboard';
@@ -289,13 +289,71 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
           
           {/* VIEW 1: REAL-TIME OPERATIONAL ANALYTICS (DEFAULT) */}
           {activeTab === 'analytics' && (
-            <AnalyticsDashboard
-              orders={orders}
-              menu={menu}
-              inventory={inventory}
-              staff={staff}
-              onTriggerAIForecast={onTriggerAIForecast}
-            />
+            <div className="space-y-6">
+              {/* Pending Waiter Approvals Alert Banner */}
+              {pendingWaiters.length > 0 && (
+                <div className="bg-amber-50/90 border border-amber-300 rounded-3xl p-5 space-y-3 shadow-xs animate-in fade-in">
+                  <div className="flex items-center justify-between">
+                    <div className="flex items-center gap-2.5">
+                      <div className="w-8 h-8 rounded-full bg-amber-500 text-white flex items-center justify-center font-bold text-xs shadow-xs">
+                        {pendingWaiters.length}
+                      </div>
+                      <div>
+                        <h4 className="font-bold text-sm text-[#141413]">Pending Staff Account Approvals</h4>
+                        <p className="text-[11px] text-[#696969]">{pendingWaiters.length} staff registration(s) awaiting your review</p>
+                      </div>
+                    </div>
+                    <button
+                      onClick={() => setActiveTab('staff')}
+                      className="text-[11px] font-bold text-[#CF4500] hover:underline flex items-center gap-1"
+                    >
+                      <span>View All in Staff Section</span>
+                      <ArrowRight className="w-3 h-3" />
+                    </button>
+                  </div>
+
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                    {pendingWaiters.slice(0, 4).map((pw) => (
+                      <div key={pw.id} className="bg-white border border-amber-200 p-3.5 rounded-2xl flex items-center justify-between gap-3 shadow-xs">
+                        <div className="flex items-center gap-3 min-w-0">
+                          <div className="w-9 h-9 rounded-full bg-[#141413] text-[#F79E1B] flex items-center justify-center font-bold text-xs shadow-xs shrink-0">
+                            {pw.name.substring(0, 2).toUpperCase()}
+                          </div>
+                          <div className="min-w-0">
+                            <div className="font-bold text-xs text-[#141413] truncate">{pw.name}</div>
+                            <div className="text-[11px] text-[#696969] truncate">{pw.email}</div>
+                          </div>
+                        </div>
+                        <div className="flex items-center gap-1.5 shrink-0">
+                          <button
+                            onClick={() => handleApproveRejectWaiter(pw.id, 'approve')}
+                            className="px-2.5 py-1.5 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white font-bold text-[11px] shadow-xs flex items-center gap-1"
+                          >
+                            <CheckCircle2 className="w-3 h-3" />
+                            <span>Approve</span>
+                          </button>
+                          <button
+                            onClick={() => handleApproveRejectWaiter(pw.id, 'reject')}
+                            className="px-2.5 py-1.5 rounded-xl bg-red-100 hover:bg-red-200 text-red-800 font-bold text-[11px] flex items-center gap-1"
+                          >
+                            <XCircle className="w-3 h-3" />
+                            <span>Reject</span>
+                          </button>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              <AnalyticsDashboard
+                orders={orders}
+                menu={menu}
+                inventory={inventory}
+                staff={staff}
+                onTriggerAIForecast={onTriggerAIForecast}
+              />
+            </div>
           )}
 
           {/* VIEW 2: TABLES & QR CODES */}
