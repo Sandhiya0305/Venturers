@@ -1,7 +1,6 @@
 import express from 'express';
 import path from 'path';
 import { fileURLToPath } from 'url';
-import { createServer as createViteServer } from 'vite';
 import { GoogleGenAI } from '@google/genai';
 import {
   getUsers, findUserByEmail, findUserById, findUserByRole, createUser, updateUser, getPendingWaiters,
@@ -13,6 +12,7 @@ import {
   getWaiterCalls, createWaiterCall, updateWaiterCall,
   getReviews, createReview
 } from './src/db/index.js';
+import { supabase } from './src/db/supabase.js';
 import type { User, MenuItem, Table, Order, InventoryItem, StaffMember, WaiterCall, CustomerReview } from './src/types.js';
 
 const __filename = fileURLToPath(import.meta.url);
@@ -40,7 +40,7 @@ export function createApp() {
 
       const user = await findUserByEmail(userEmail);
       if (!user) {
-        return res.status(401).json({ error: 'No account found with this email.' });
+        return res.status(401).json({ error: 'Invalid email or password.' });
       }
 
       if (user.status === 'pending_approval') {
@@ -57,6 +57,21 @@ export function createApp() {
 
       if (role && user.role !== role) {
         return res.status(401).json({ error: `Invalid credentials for ${role} role.` });
+      }
+
+      const { data: authData, error: authError } = await supabase
+        .from('users')
+        .select('password_hash')
+        .eq('email', userEmail)
+        .single();
+
+      if (authError || !authData) {
+        return res.status(500).json({ error: 'Login failed' });
+      }
+
+      const storedPassword = authData.password_hash || 'session-auth';
+      if (!password || password !== storedPassword) {
+        return res.status(401).json({ error: 'Invalid email or password.' });
       }
 
       const sessionToken = 'resto_session_' + Date.now() + '_' + Math.random().toString(36).substring(2, 9);
@@ -700,11 +715,19 @@ async function seedInitialUsers() {
   for (const u of initialUsers) {
     const existing = await findUserByEmail(u.email);
     if (!existing) {
-      await createUser({ ...u, status: 'active' });
+      await createUser({ ...u, status: 'active' }, 'session-auth');
       console.log(`Seeded user: ${u.email} (${u.role})`);
+    } else {
+      await supabase
+        .from('users')
+        .update({ password_hash: 'session-auth' })
+        .eq('id', existing.id);
+      console.log(`Reset password for seeded user: ${u.email} (${u.role})`);
     }
   }
 }
+
+export { seedInitialUsers };
 
 async function startServer() {
   await seedInitialUsers();
@@ -713,6 +736,7 @@ async function startServer() {
 
   // Serve Vite development or build static assets
   if (process.env.NODE_ENV !== 'production') {
+    const { createServer: createViteServer } = await import('vite');
     const vite = await createViteServer({
       server: { middlewareMode: true },
       appType: 'spa'

@@ -1,0 +1,47 @@
+- generic [ref=e3]:
+  - banner [ref=e4]:
+    - generic [ref=e5]:
+      - button "Go to Customer Menu View" [ref=e7]:
+        - generic [ref=e14]: RestoServe
+      - generic [ref=e16]:
+        - generic [ref=e23] [cursor=pointer]: "Table QR:"
+        - combobox "Select active dining table" [ref=e24] [cursor=pointer]:
+          - option "T01" [selected]
+          - option "T02"
+          - option "T03"
+          - option "T04"
+          - option "T05"
+          - option "T06"
+          - option "T07"
+          - option "T08"
+      - button "Sign In to Staff or Admin Panel" [ref=e26]:
+        - generic [ref=e30]: SignIn
+  - main [ref=e31]:
+    - main "Customer Dining Portal" [ref=e32]:
+      - generic [ref=e33]:
+        - generic [ref=e35]:
+          - generic [ref=e36]:
+            - generic [ref=e37]: Table T01
+            - heading "Welcome to RestoServe" [level=1] [ref=e39]
+          - generic [ref=e40]:
+            - button "Water" [ref=e41]
+            - button "Call Staff" [ref=e46]
+            - button "Request Bill" [ref=e51]
+            - button "Rate Experience" [ref=e56]
+        - generic [ref=e61]:
+          - textbox "Search gourmet steak, burrata, wood-fired pizza..." [ref=e66]
+          - generic [ref=e67]:
+            - generic [ref=e68]: Filter by dietary preference
+            - combobox "Filter by dietary preference" [ref=e69] [cursor=pointer]:
+              - option "All Dietary Preferences" [selected]
+              - option "Vegetarian"
+              - option "Non-Vegetarian"
+              - option "Vegan"
+        - generic [ref=e70]:
+          - button "All" [ref=e71]
+          - button "Starters" [ref=e72]
+          - button "Main Course" [ref=e73]
+          - button "Wood-fired Pizza" [ref=e74]
+          - button "Pastas & Bowls" [ref=e75]
+          - button "Desserts" [ref=e76]
+          - button "Artisanal Beverages" [ref=e77]
