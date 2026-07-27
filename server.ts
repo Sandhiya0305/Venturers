@@ -52,8 +52,11 @@ export function createApp() {
         return res.status(401).json({ error: 'Account is not active.' });
       }
 
-      if (role && user.role !== role) {
-        return res.status(401).json({ error: `Invalid credentials for ${role} role.` });
+      if (role) {
+        const authorized = user.role === role || (role === 'admin' && user.role === 'manager');
+        if (!authorized) {
+          return res.status(401).json({ error: `Invalid credentials for ${role} role.` });
+        }
       }
 
       const sessionToken = 'resto_session_' + Date.now() + '_' + Math.random().toString(36).substring(2, 9);

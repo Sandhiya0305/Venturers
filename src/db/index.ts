@@ -94,13 +94,15 @@ export async function getPendingWaiters(): Promise<User[]> {
 }
 
 export async function getSession(token: string): Promise<User | null> {
-  const { data, error } = await supabase
+  const { data: session, error: sessionError } = await supabase
     .from('session_tokens')
-    .select('*, users(*)')
+    .select('user_id')
     .eq('token', token)
     .single();
-  if (error || !data || !data.users) return null;
-  return mapUser(data.users);
+
+  if (sessionError || !session) return null;
+
+  return await findUserById(session.user_id as string);
 }
 
 export async function createSession(token: string, userId: string): Promise<void> {
