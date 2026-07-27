@@ -11,16 +11,13 @@ import {
   getInventory, updateInventoryItem,
   getStaff, findStaffByEmail, createStaffMember, updateStaffMember,
   getWaiterCalls, createWaiterCall, updateWaiterCall,
-  getReviews, createReview
+  getReviews, createReview,
+  getSession, createSession, deleteSession
 } from './src/db/index.js';
 import type { User, MenuItem, Table, Order, InventoryItem, StaffMember, WaiterCall, CustomerReview } from './src/types.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
-
-// Session and OTP store (kept in-memory - ephemeral)
-const pendingOtps = new Map<string, { otp: string; user: User; isRegistration?: boolean; password?: string }>();
-const activeSessions = new Map<string, { user: User; createdAt: number }>();
 
 export function createApp() {
   const app = express();
@@ -60,7 +57,7 @@ export function createApp() {
       }
 
       const sessionToken = 'resto_session_' + Date.now() + '_' + Math.random().toString(36).substring(2, 9);
-      activeSessions.set(sessionToken, { user, createdAt: Date.now() });
+      await createSession(sessionToken, user.id);
 
       res.json({ success: true, user, sessionToken });
     } catch (err) {
@@ -162,15 +159,36 @@ export function createApp() {
     }
   });
 
-  app.get('/api/auth/me', (req, res) => {
-    const authHeader = req.headers.authorization || '';
-    const token = authHeader.replace('Bearer ', '');
-    const session = activeSessions.get(token);
-
-    if (session) {
-      return res.json({ success: true, user: session.user });
+  app.get('/api/auth/me', async (req, res) => {
+    try {
+      const authHeader = req.headers.authorization || '';
+      const token = authHeader.replace('Bearer ', '');
+      if (!token) {
+        return res.status(401).json({ error: 'Missing session token' });
+      }
+      const user = await getSession(token);
+      if (!user) {
+        return res.status(401).json({ error: 'Invalid or expired session token' });
+      }
+      res.json({ success: true, user });
+    } catch (err) {
+      console.error('Session validation error:', err);
+      res.status(500).json({ error: 'Failed to validate session' });
     }
-    res.status(401).json({ error: 'Invalid or expired session token' });
+  });
+
+  app.post('/api/auth/logout', async (req, res) => {
+    try {
+      const authHeader = req.headers.authorization || '';
+      const token = authHeader.replace('Bearer ', '');
+      if (token) {
+        await deleteSession(token);
+      }
+      res.json({ success: true });
+    } catch (err) {
+      console.error('Logout error:', err);
+      res.status(500).json({ error: 'Logout failed' });
+    }
   });
 
   // ---------------- MENU ROUTES ----------------
@@ -688,6 +706,8 @@ Provide actionable, specific advice. Keep response concise (3-5 sentences).`;
 
   return app;
 }
+
+export { seedInitialUsers };
 
 async function seedInitialUsers() {
   const initialUsers = [

@@ -93,6 +93,31 @@ export async function getPendingWaiters(): Promise<User[]> {
   return data.map(mapUser);
 }
 
+export async function getSession(token: string): Promise<User | null> {
+  const { data, error } = await supabase
+    .from('session_tokens')
+    .select('*, users(*)')
+    .eq('token', token)
+    .single();
+  if (error || !data || !data.users) return null;
+  return mapUser(data.users);
+}
+
+export async function createSession(token: string, userId: string): Promise<void> {
+  const { error } = await supabase
+    .from('session_tokens')
+    .insert({ token, user_id: userId });
+  if (error) throw error;
+}
+
+export async function deleteSession(token: string): Promise<void> {
+  const { error } = await supabase
+    .from('session_tokens')
+    .delete()
+    .eq('token', token);
+  if (error) throw error;
+}
+
 function mapUser(row: Record<string, unknown>): User {
   return {
     id: row.id as string,

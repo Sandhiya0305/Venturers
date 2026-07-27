@@ -10,6 +10,7 @@ DROP TABLE IF EXISTS staff CASCADE;
 DROP TABLE IF EXISTS inventory CASCADE;
 DROP TABLE IF EXISTS menu_items CASCADE;
 DROP TABLE IF EXISTS tables CASCADE;
+DROP TABLE IF EXISTS session_tokens CASCADE;
 DROP TABLE IF EXISTS users CASCADE;
 
 -- 1. Users & RBAC
@@ -21,6 +22,12 @@ CREATE TABLE users (
   role VARCHAR(32) NOT NULL CHECK (role IN ('admin', 'manager', 'kitchen', 'waiter', 'customer')),
   avatar_url TEXT,
   status VARCHAR(32) NOT NULL DEFAULT 'active' CHECK (status IN ('active', 'pending_approval', 'rejected')),
+  created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP
+);
+
+CREATE TABLE session_tokens (
+  token TEXT PRIMARY KEY,
+  user_id VARCHAR(64) NOT NULL REFERENCES users(id) ON DELETE CASCADE,
   created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP
 );
 
