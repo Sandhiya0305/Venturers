@@ -163,33 +163,26 @@ export const WaiterDashboard: React.FC<WaiterDashboardProps> = ({
                     </div>
 
                     <div className="flex items-center gap-2 pt-2 border-t border-[#141413]/10">
-                      {!isAccepted ? (
-                        <button
-                          onClick={() => {
-                            fetch(`/api/waiter-calls/${call.id}`, {
-                              method: 'PUT',
-                              headers: { 'Content-Type': 'application/json' },
-                              body: JSON.stringify({ status: 'accepted' })
-                            }).then(() => onResolveWaiterCall(call.id));
-                          }}
-                          className="flex-1 py-1.5 px-3 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-bold text-xs shadow-2xs"
-                        >
-                          Accept Request
-                        </button>
-                      ) : (
-                        <button
-                          onClick={() => {
-                            fetch(`/api/waiter-calls/${call.id}`, {
-                              method: 'PUT',
-                              headers: { 'Content-Type': 'application/json' },
-                              body: JSON.stringify({ status: 'completed' })
-                            }).then(() => onResolveWaiterCall(call.id));
-                          }}
-                          className="flex-1 py-1.5 px-3 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs shadow-2xs"
-                        >
-                          Mark Complete
-                        </button>
-                      )}
+                      <button
+                        onClick={() => {
+                          const nextStatus = call.status === 'pending' ? 'accepted' : 'completed';
+                          fetch(`/api/waiter-calls/${call.id}`, {
+                            method: 'PUT',
+                            headers: { 'Content-Type': 'application/json' },
+                            body: JSON.stringify({ status: nextStatus })
+                          });
+                        }}
+                        className={`flex-1 py-1.5 px-3 rounded-xl text-white font-bold text-xs shadow-2xs ${
+                          call.status === 'pending'
+                            ? 'bg-blue-600 hover:bg-blue-700'
+                            : call.status === 'accepted'
+                            ? 'bg-emerald-600 hover:bg-emerald-700'
+                            : 'bg-gray-400 cursor-not-allowed'
+                        }`}
+                        disabled={call.status !== 'pending' && call.status !== 'accepted'}
+                      >
+                        {call.status === 'pending' ? 'Accept' : call.status === 'accepted' ? 'Accepted' : 'Completed'}
+                      </button>
                     </div>
                   </div>
                 );
