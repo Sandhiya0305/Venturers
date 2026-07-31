@@ -4,6 +4,10 @@ import type {
   InventoryItem, StaffMember, WaiterCall, CustomerReview
 } from '../types.js';
 
+export interface UserWithCredentials extends User {
+  passwordHash: string;
+}
+
 // ==================== USERS ====================
 
 export async function getUsers(): Promise<User[]> {
@@ -35,6 +39,19 @@ export async function findUserById(id: string): Promise<User | null> {
   return mapUser(data);
 }
 
+export async function getUserWithCredentials(email: string): Promise<UserWithCredentials | null> {
+  const { data, error } = await supabase
+    .from('users')
+    .select('*')
+    .eq('email', email.toLowerCase().trim())
+    .single();
+  if (error || !data) return null;
+  return {
+    ...mapUser(data),
+    passwordHash: (data.password_hash as string) || ''
+  };
+}
+
 export async function findUserByRole(role: string): Promise<User | null> {
   const { data, error } = await supabase
     .from('users')
@@ -64,13 +81,14 @@ export async function createUser(user: User, passwordHash?: string): Promise<Use
   return mapUser(data);
 }
 
-export async function updateUser(id: string, updates: Partial<User>): Promise<User> {
+export async function updateUser(id: string, updates: Partial<User> & { passwordHash?: string }): Promise<User> {
   const dbUpdates: Record<string, unknown> = {};
   if (updates.name !== undefined) dbUpdates.name = updates.name;
   if (updates.email !== undefined) dbUpdates.email = updates.email;
   if (updates.role !== undefined) dbUpdates.role = updates.role;
   if (updates.avatar !== undefined) dbUpdates.avatar_url = updates.avatar;
   if (updates.status !== undefined) dbUpdates.status = updates.status;
+  if (updates.passwordHash !== undefined) dbUpdates.password_hash = updates.passwordHash;
 
   const { data, error } = await supabase
     .from('users')
@@ -80,6 +98,14 @@ export async function updateUser(id: string, updates: Partial<User>): Promise<Us
     .single();
   if (error) throw error;
   return mapUser(data);
+}
+
+export async function deleteUser(id: string): Promise<void> {
+  const { error } = await supabase
+    .from('users')
+    .delete()
+    .eq('id', id);
+  if (error) throw error;
 }
 
 export async function getPendingWaiters(): Promise<User[]> {
@@ -349,6 +375,8 @@ export async function createOrder(
       total_amount: order.totalAmount,
       status: order.status,
       is_paid: order.isPaid,
+      paid_amount: order.paidAmount ?? 0,
+      payment_splits: order.paymentSplits ?? [],
       payment_method: order.paymentMethod || null,
       customer_notes: order.customerNotes || null,
       created_at: order.createdAt,
@@ -386,6 +414,8 @@ export async function updateOrder(id: string, updates: Partial<Order>): Promise<
   if (updates.totalAmount !== undefined) dbUpdates.total_amount = updates.totalAmount;
   if (updates.status !== undefined) dbUpdates.status = updates.status;
   if (updates.isPaid !== undefined) dbUpdates.is_paid = updates.isPaid;
+  if (updates.paidAmount !== undefined) dbUpdates.paid_amount = updates.paidAmount;
+  if (updates.paymentSplits !== undefined) dbUpdates.payment_splits = updates.paymentSplits;
   if (updates.paymentMethod !== undefined) dbUpdates.payment_method = updates.paymentMethod;
   if (updates.customerNotes !== undefined) dbUpdates.customer_notes = updates.customerNotes;
   dbUpdates.updated_at = new Date().toISOString();
@@ -411,6 +441,19 @@ async function getOrderItems(orderId: string): Promise<OrderItem[]> {
   return data.map(mapOrderItem);
 }
 
+export async function getOrdersByTableNumber(tableNumber: string): Promise<Order[]> {
+  const { data: orders, error } = await supabase
+    .from('orders')
+    .select('*, order_items(*)')
+    .eq('table_number', tableNumber)
+    .order('created_at', { ascending: false });
+  if (error) throw error;
+  return (orders || []).map((order: Record<string, unknown>) => {
+    const items = (order.order_items as Record<string, unknown>[] || []).map(mapOrderItem);
+    return mapOrder(order, items);
+  });
+}
+
 function mapOrder(row: Record<string, unknown>, items: OrderItem[]): Order {
   return {
     id: row.id as string,
@@ -424,6 +467,8 @@ function mapOrder(row: Record<string, unknown>, items: OrderItem[]): Order {
     createdAt: row.created_at as string,
     updatedAt: row.updated_at as string,
     isPaid: row.is_paid as boolean ?? false,
+    paidAmount: Number(row.paid_amount) || 0,
+    paymentSplits: Array.isArray(row.payment_splits) ? row.payment_splits as Order['paymentSplits'] : [],
     paymentMethod: row.payment_method as Order['paymentMethod'],
     customerNotes: row.customer_notes as string | undefined
   };
@@ -451,6 +496,16 @@ export async function getInventory(): Promise<InventoryItem[]> {
     .order('name', { ascending: true });
   if (error) throw error;
   return data.map(mapInventoryItem);
+}
+
+export async function findInventoryById(id: string): Promise<InventoryItem | null> {
+  const { data, error } = await supabase
+    .from('inventory')
+    .select('*')
+    .eq('id', id)
+    .single();
+  if (error || !data) return null;
+  return mapInventoryItem(data);
 }
 
 export async function updateInventoryItem(id: string, updates: Partial<InventoryItem>): Promise<InventoryItem> {

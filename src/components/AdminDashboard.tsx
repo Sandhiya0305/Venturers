@@ -4,6 +4,7 @@ import { Plus, Trash2, Edit3, QrCode, Download, Printer, Shield, AlertTriangle, 
 import QRCode from 'qrcode';
 import { jsPDF } from 'jspdf';
 import { AnalyticsDashboard } from './AnalyticsDashboard';
+import { api } from '../api/client';
 
 interface AdminDashboardProps {
   menu: MenuItem[];
@@ -76,9 +77,8 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
 
   const fetchPendingWaiters = async () => {
     try {
-      const res = await fetch('/api/auth/pending-waiters');
-      const data = await res.json();
-      if (res.ok && data.pendingWaiters) {
+      const data = await api.get<{ pendingWaiters: User[] }>('/api/auth/pending-waiters');
+      if (data && data.pendingWaiters) {
         setPendingWaiters(data.pendingWaiters);
       }
     } catch (e) {
@@ -92,13 +92,8 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
 
   const handleApproveRejectWaiter = async (userId: string, action: 'approve' | 'reject') => {
     try {
-      const res = await fetch('/api/auth/approve-waiter', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ userId, action })
-      });
-      const data = await res.json();
-      if (res.ok && data.success) {
+      const data = await api.post<{ success: boolean }>('/api/auth/approve-waiter', { userId, action });
+      if (data && data.success) {
         fetchPendingWaiters();
       }
     } catch (e) {

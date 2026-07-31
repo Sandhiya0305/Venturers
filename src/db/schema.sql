@@ -69,11 +69,17 @@ CREATE TABLE orders (
   total_amount DECIMAL(10, 2) NOT NULL,
   status VARCHAR(32) NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'cooking', 'ready', 'served', 'paid')),
   is_paid BOOLEAN DEFAULT FALSE,
+  paid_amount DECIMAL(10, 2) DEFAULT 0,
+  payment_splits JSONB DEFAULT '[]',
   payment_method VARCHAR(32),
   customer_notes TEXT,
   created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP,
   updated_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP
 );
+
+-- Migration for existing databases (idempotent)
+ALTER TABLE orders ADD COLUMN IF NOT EXISTS paid_amount DECIMAL(10, 2) DEFAULT 0;
+ALTER TABLE orders ADD COLUMN IF NOT EXISTS payment_splits JSONB DEFAULT '[]';
 
 -- 5. Order Line Items
 CREATE TABLE order_items (

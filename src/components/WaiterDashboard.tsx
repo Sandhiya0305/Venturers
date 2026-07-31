@@ -2,6 +2,7 @@ import React from 'react';
 import { Table, WaiterCall, Order, MenuItem, OrderStatus } from '../types';
 import { Bell, Droplets, Receipt, UserCheck, Check, Sparkles, UtensilsCrossed, Clock, Flame, CheckCircle2, ArrowRight } from 'lucide-react';
 import { playNotificationSound } from '../utils/sound';
+import { api } from '../api/client';
 
 interface WaiterDashboardProps {
   tables: Table[];
@@ -166,11 +167,7 @@ export const WaiterDashboard: React.FC<WaiterDashboardProps> = ({
                       <button
                         onClick={() => {
                           const nextStatus = call.status === 'pending' ? 'accepted' : 'completed';
-                          fetch(`/api/waiter-calls/${call.id}`, {
-                            method: 'PUT',
-                            headers: { 'Content-Type': 'application/json' },
-                            body: JSON.stringify({ status: nextStatus })
-                          });
+                          api.put(`/api/waiter-calls/${call.id}`, { status: nextStatus }).catch(console.error);
                         }}
                         className={`flex-1 py-1.5 px-3 rounded-xl text-white font-bold text-xs shadow-2xs ${
                           call.status === 'pending'

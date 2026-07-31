@@ -1,19 +1,22 @@
 import React, { useState } from 'react';
 import { User, UserRole } from '../types';
 import { X, ShieldCheck, Mail, Lock, LayoutDashboard, ChefHat, UserCheck, UserPlus, AlertCircle, CheckCircle2 } from 'lucide-react';
+import { api, setToken } from '../api/client';
 
 interface AuthModalProps {
   isOpen: boolean;
   requestedRole?: UserRole;
   onClose: () => void;
   onLoginSuccess: (user: User) => void;
+  onLogin?: (email: string, password: string, role: UserRole) => Promise<User>;
 }
 
 export const AuthModal: React.FC<AuthModalProps> = ({
   isOpen,
   requestedRole = 'admin',
   onClose,
-  onLoginSuccess
+  onLoginSuccess,
+  onLogin
 }) => {
   const initialRole: UserRole = (requestedRole === 'manager' ? 'admin' : (requestedRole ?? 'admin')) as UserRole;
   const [selectedRole, setSelectedRole] = useState<UserRole>(initialRole);
@@ -43,23 +46,20 @@ export const AuthModal: React.FC<AuthModalProps> = ({
     setLoading(true);
 
     try {
-      const res = await fetch('/api/auth/login', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ email, password, role: selectedRole })
-      });
+      const user = onLogin
+        ? await onLogin(email, password, selectedRole)
+        : await api
+            .post<{ success: boolean; user: User; token: string }>('/api/auth/login', {
+              email,
+              password,
+              role: selectedRole
+            })
+            .then((data) => {
+              if (data.token) setToken(data.token);
+              return data.user;
+            });
 
-      const data = await res.json();
-
-      if (!res.ok) {
-        throw new Error(data.error || 'Invalid credentials or sign in failed.');
-      }
-
-      if (data.sessionToken) {
-        localStorage.setItem('resto_session_token', data.sessionToken);
-      }
-
-      onLoginSuccess(data.user);
+      onLoginSuccess(user);
       onClose();
     } catch (err: any) {
       setError(err.message || 'Sign in failed.');
@@ -74,18 +74,17 @@ export const AuthModal: React.FC<AuthModalProps> = ({
     setLoading(true);
 
     try {
-      const res = await fetch('/api/auth/register', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ name, email, password })
+      const data = await api.post<{ success: boolean; isPendingApproval?: boolean }>('/api/auth/register', {
+        name,
+        email,
+        password
       });
 
-      const data = await res.json();
-
-      if (!res.ok) {
-        throw new Error(data.error || 'Registration failed.');
+      if (!data || data.success === false) {
+        throw new Error('Registration failed.');
       }
 
+      // Registration requires admin approval — never auto-login.
       setRegisterSuccess(true);
       setName('');
       setEmail('');

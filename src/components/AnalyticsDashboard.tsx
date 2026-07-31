@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { Order, MenuItem, InventoryItem, StaffMember, AIDemandForecast, CustomerReview } from '../types';
 import { TrendingUp, DollarSign, Clock, Sparkles, Brain, Activity, ArrowUpRight, MessageSquare, RefreshCw, Star, MessageSquareHeart } from 'lucide-react';
+import { api } from '../api/client';
 
 interface AnalyticsDashboardProps {
   orders: Order[];
@@ -27,8 +28,7 @@ export const AnalyticsDashboard: React.FC<AnalyticsDashboardProps> = ({
   const [reviews, setReviews] = useState<CustomerReview[]>([]);
 
   useEffect(() => {
-    fetch('/api/reviews')
-      .then((res) => res.json())
+    api.get<CustomerReview[]>('/api/reviews')
       .then((data) => {
         if (Array.isArray(data)) setReviews(data);
       })

@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useMemo } from 'react';
 import { Order, SplitType } from '../types';
 import {
   X,
@@ -8,17 +8,27 @@ import {
   Users,
   Utensils,
   Sliders,
-  QrCode as QrIcon,
   Lock,
   Check,
   Smartphone,
   Copy,
   ExternalLink,
-  Edit2
+  AlertCircle
 } from 'lucide-react';
 import QRCode from 'qrcode';
 import { jsPDF } from 'jspdf';
+import { api } from '../api/client';
 import { playNotificationSound } from '../utils/sound';
+
+// Static merchant VPA — read from env, never editable by the customer.
+const MERCHANT_VPA: string = import.meta.env.VITE_MERCHANT_VPA || 'restoserve@okicici';
+
+interface PaymentResponse {
+  success: boolean;
+  paidAmount: number;
+  remaining: number;
+  isFullyPaid: boolean;
+}
 
 interface PaymentModalProps {
   isOpen: boolean;
@@ -27,102 +37,141 @@ interface PaymentModalProps {
   onPaymentComplete: (orderId: string) => void;
 }
 
-export const MastercardPaymentModal: React.FC<PaymentModalProps> = ({
+export const PaymentModal: React.FC<PaymentModalProps> = ({
   isOpen,
   order,
   onClose,
   onPaymentComplete
 }) => {
-  if (!isOpen || !order) return null;
-
   const [paymentType, setPaymentType] = useState<SplitType>('full');
   const [numGuests, setNumGuests] = useState<number>(2);
   const [paidGuests, setPaidGuests] = useState<number[]>([]);
-  const [customAmount, setCustomAmount] = useState<number>(Math.round(order.totalAmount / 2));
-  
-  // Custom VPA configuration
-  const [merchantVpa, setMerchantVpa] = useState<string>('restoserve@okicici');
-  const [isEditingVpa, setIsEditingVpa] = useState<boolean>(false);
-  const [copiedVpa, setCopiedVpa] = useState<boolean>(false);
-
-  // Item split state: map of itemId -> assigned guest index
+  const [customAmount, setCustomAmount] = useState<number>(0);
   const [itemAssignments, setItemAssignments] = useState<Record<string, number>>({});
-
-  // Real QR Code Data URL State
+  const [paidAmount, setPaidAmount] = useState<number>(order?.paidAmount || 0);
   const [qrDataUrl, setQrDataUrl] = useState<string>('');
-
   const [isProcessing, setIsProcessing] = useState(false);
   const [isSuccess, setIsSuccess] = useState(false);
-  const [gpayTxnId, setGpayTxnId] = useState('');
+  const [lastTxnId, setLastTxnId] = useState<string>('');
+  const [copiedVpa, setCopiedVpa] = useState<boolean>(false);
+  const [payError, setPayError] = useState('');
 
-  const equalShare = order.totalAmount / numGuests;
+  const totalAmount = order?.totalAmount || 0;
+  const remaining = Math.max(0, Number((totalAmount - paidAmount).toFixed(2)));
+  const unpaidGuests = Math.max(0, numGuests - paidGuests.length);
+
+  // Reset local state whenever the modal opens with a (possibly new) order
+  useEffect(() => {
+    if (isOpen && order) {
+      setPaymentType('full');
+      setNumGuests(2);
+      setPaidGuests([]);
+      setItemAssignments({});
+      setCustomAmount(0);
+      setPaidAmount(order.paidAmount || 0);
+      setIsSuccess(false);
+      setPayError('');
+      setLastTxnId('');
+    }
+  }, [isOpen, order]);
+
+  // Per-guest item totals (including 10% tax) for ALL guests in split_items mode
+  const guestItemTotals = useMemo(() => {
+    const totals = [0, 0, 0, 0];
+    if (!order) return totals;
+    order.items.forEach((item) => {
+      const guestIdx = itemAssignments[item.id] ?? 0;
+      totals[guestIdx] += item.price * item.quantity;
+    });
+    return totals.map((v) => Number((v * 1.1).toFixed(2)));
+  }, [order, itemAssignments]);
+
+  const equalShare = unpaidGuests > 0 ? Number((remaining / unpaidGuests).toFixed(2)) : 0;
+
+  const nextUnpaidGuestIdx = [0, 1, 2, 3].find((i) => !paidGuests.includes(i)) ?? 0;
+
+  // Amount shown on the QR / deep link for the current payment type
+  const qrAmount = useMemo(() => {
+    if (paymentType === 'full') return remaining;
+    if (paymentType === 'split_equal') return equalShare;
+    if (paymentType === 'split_items') return Math.min(guestItemTotals[nextUnpaidGuestIdx] || 0, remaining);
+    if (paymentType === 'split_custom') return Math.min(customAmount || 0, remaining);
+    return remaining;
+  }, [paymentType, remaining, equalShare, customAmount, guestItemTotals, nextUnpaidGuestIdx]);
+
+  // Construct real UPI deep link with the STATIC merchant VPA
+  const upiUri = useMemo(() => {
+    const encodedPn = encodeURIComponent('RestoServe Restaurant');
+    const encodedTn = encodeURIComponent(`Table ${order?.tableNumber || ''} Order #${(order?.id || '').slice(-4)}`);
+    return `upi://pay?pa=${encodeURIComponent(MERCHANT_VPA)}&pn=${encodedPn}&am=${qrAmount.toFixed(2)}&cu=INR&tn=${encodedTn}`;
+  }, [qrAmount, order]);
+
+  useEffect(() => {
+    if (!isOpen || !order) return;
+    QRCode.toDataURL(upiUri, {
+      width: 280,
+      margin: 1,
+      color: { dark: '#141413', light: '#FFFFFF' }
+    })
+      .then((url) => setQrDataUrl(url))
+      .catch((err) => console.error('Failed to generate UPI QR code:', err));
+  }, [upiUri, isOpen, order]);
+
+  if (!isOpen || !order) return null;
 
   const handleAssignItem = (itemId: string, guestIdx: number) => {
     setItemAssignments((prev) => ({ ...prev, [itemId]: guestIdx }));
   };
 
-  const getGuestItemTotal = (guestIdx: number) => {
-    const assignedItems = order.items.filter((item) => (itemAssignments[item.id] ?? 0) === guestIdx);
-    const subtotal = assignedItems.reduce((acc, curr) => acc + curr.price * curr.quantity, 0);
-    return subtotal * 1.1; // 10% tax inclusion
-  };
-
-  const getPaymentAmount = () => {
-    if (paymentType === 'split_equal') return equalShare;
-    if (paymentType === 'split_custom') return customAmount;
-    if (paymentType === 'split_items') return getGuestItemTotal(0);
-    return order.totalAmount;
-  };
-
-  const payableAmount = getPaymentAmount();
-
-  // Construct Real Standard UPI Deep Link URI
-  const encodedPn = encodeURIComponent('RestoServe Restaurant');
-  const encodedTn = encodeURIComponent(`Table ${order.tableNumber} Order #${order.id.slice(-4)}`);
-  const upiUri = `upi://pay?pa=${encodeURIComponent(merchantVpa)}&pn=${encodedPn}&am=${payableAmount.toFixed(2)}&cu=INR&tn=${encodedTn}`;
-
-  // Generate real QR code image on amount / VPA change
-  useEffect(() => {
-    QRCode.toDataURL(upiUri, {
-      width: 280,
-      margin: 1,
-      color: {
-        dark: '#141413',
-        light: '#FFFFFF'
-      }
-    })
-      .then((url) => setQrDataUrl(url))
-      .catch((err) => console.error('Failed to generate UPI QR code:', err));
-  }, [upiUri]);
-
   const handleCopyVpa = () => {
-    navigator.clipboard.writeText(merchantVpa);
+    navigator.clipboard.writeText(MERCHANT_VPA);
     setCopiedVpa(true);
     setTimeout(() => setCopiedVpa(false), 2000);
   };
 
-  const handleTriggerPayment = () => {
+  const submitPayment = async (amount: number, guestIdx?: number) => {
+    const capped = Math.min(Math.max(0.01, Number(amount.toFixed(2))), remaining);
+    if (capped <= 0 || isProcessing) return;
+
     setIsProcessing(true);
-    const generatedTxn = 'gpay_ref_' + Math.random().toString(36).substring(2, 12).toUpperCase();
-    setGpayTxnId(generatedTxn);
+    setPayError('');
+    try {
+      const data = await api.post<PaymentResponse>(`/api/orders/${order.id}/payment`, {
+        amount: capped,
+        method: 'upi',
+        guestIndex: guestIdx ?? 0,
+        splitType: paymentType
+      });
 
-    setTimeout(() => {
+      setPaidAmount(data.paidAmount);
+      if (guestIdx !== undefined) {
+        setPaidGuests((prev) => (prev.includes(guestIdx) ? prev : [...prev, guestIdx]));
+      }
+      setLastTxnId(`DEMO_${Date.now()}_${Math.random().toString(36).slice(2, 8).toUpperCase()}`);
+
+      // Only close out when the server confirms the bill is fully settled
+      if (data.isFullyPaid) {
+        setIsSuccess(true);
+        playNotificationSound('success');
+        onPaymentComplete(order.id);
+      }
+    } catch (err) {
+      const message = err instanceof Error ? err.message : 'Payment failed. Please try again.';
+      setPayError(message);
+    } finally {
       setIsProcessing(false);
-      setIsSuccess(true);
-      playNotificationSound('success');
-      onPaymentComplete(order.id);
-    }, 1200);
-  };
-
-  const handlePayNextGuestShare = (guestIdx: number) => {
-    setPaidGuests((prev) => [...prev, guestIdx]);
-    if (paidGuests.length + 1 >= numGuests) {
-      handleTriggerPayment();
     }
   };
 
   const handleDownloadPDFReceipt = () => {
     const doc = new jsPDF();
+    const pageW = doc.internal.pageSize.getWidth();
+
+    // Watermark (demonstration only, no real payment)
+    doc.setTextColor(200, 200, 200);
+    doc.setFontSize(26);
+    doc.setFont('helvetica', 'bold');
+    doc.text('DEMONSTRATION - NOT A REAL PAYMENT', pageW / 2, 140, { angle: 35, align: 'center' });
 
     // Receipt Header
     doc.setFillColor(20, 20, 20);
@@ -134,38 +183,37 @@ export const MastercardPaymentModal: React.FC<PaymentModalProps> = ({
     doc.text('RestoServe', 15, 20);
 
     doc.setTextColor(255, 255, 255);
-    doc.setFontSize(10);
-    doc.text('Official Google Pay Receipt', 15, 27);
+    doc.setFontSize(11);
+    doc.text('Demo Receipt', 15, 28);
 
     // Order Info
     doc.setTextColor(30, 30, 30);
     doc.setFontSize(10);
     doc.text(`Table: ${order.tableNumber}`, 15, 45);
     doc.text(`Order ID: #${order.id.slice(-6)}`, 15, 51);
-    doc.text(`Google Pay Ref: ${gpayTxnId || 'GPAY_DEMO123'}`, 15, 57);
+    doc.text(`Transaction ID: ${lastTxnId || 'DEMO_...'}`, 15, 57);
     doc.text(`Date: ${new Date().toLocaleString()}`, 15, 63);
-    doc.text(`Distribution: ${paymentType.replace('_', ' ').toUpperCase()}`, 15, 69);
-    doc.text(`Merchant VPA: ${merchantVpa}`, 15, 75);
+    doc.text(`Distribution: ${paymentType.replace(/_/g, ' ').toUpperCase()}`, 15, 69);
 
     // Line
     doc.setLineWidth(0.5);
     doc.setDrawColor(200, 200, 200);
-    doc.line(15, 80, 195, 80);
+    doc.line(15, 78, 195, 78);
 
     // Items Header
     doc.setFont('helvetica', 'bold');
-    doc.text('Item Description', 15, 88);
-    doc.text('Qty', 130, 88);
-    doc.text('Price', 150, 88);
-    doc.text('Total', 175, 88);
+    doc.text('Item Description', 15, 86);
+    doc.text('Qty', 130, 86);
+    doc.text('Price', 150, 86);
+    doc.text('Total', 175, 86);
 
-    let y = 96;
+    let y = 94;
     doc.setFont('helvetica', 'normal');
     order.items.forEach((item) => {
-      doc.text(item.name, 15, y);
+      doc.text(item.name.length > 40 ? item.name.slice(0, 40) + '...' : item.name, 15, y);
       doc.text(String(item.quantity), 130, y);
-      doc.text(`₹${item.price.toFixed(2)}`, 150, y);
-      doc.text(`₹${(item.price * item.quantity).toFixed(2)}`, 175, y);
+      doc.text(`Rs ${item.price.toFixed(2)}`, 150, y);
+      doc.text(`Rs ${(item.price * item.quantity).toFixed(2)}`, 175, y);
       y += 7;
     });
 
@@ -173,30 +221,33 @@ export const MastercardPaymentModal: React.FC<PaymentModalProps> = ({
     y += 9;
 
     doc.setFont('helvetica', 'bold');
-    doc.text(`Subtotal: ₹${order.subtotal.toFixed(2)}`, 140, y);
+    doc.text(`Subtotal: Rs ${order.subtotal.toFixed(2)}`, 140, y);
     y += 6;
-    doc.text(`Tax (10%): ₹${order.taxAmount.toFixed(2)}`, 140, y);
+    doc.text(`Tax (10%): Rs ${order.taxAmount.toFixed(2)}`, 140, y);
     y += 7;
     doc.setFontSize(12);
     doc.setTextColor(207, 69, 0);
-    doc.text(`TOTAL PAID: ₹${payableAmount.toFixed(2)}`, 140, y);
+    doc.text(`AMOUNT PAID: Rs ${paidAmount.toFixed(2)}`, 140, y);
+    y += 6;
+    doc.setTextColor(80, 80, 80);
+    doc.setFontSize(9);
+    doc.text('This is a demonstration receipt. No real payment was processed.', 140, y);
 
-    doc.save(`Receipt_Table_${order.tableNumber}_${order.id.slice(-4)}.pdf`);
+    doc.save(`RestoServe_Receipt_Table_${order.tableNumber}_${order.id.slice(-4)}.pdf`);
   };
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-[#141413]/70 backdrop-blur-xs animate-in fade-in duration-200">
-      <div 
+      <div
         role="dialog"
         aria-modal="true"
-        aria-labelledby="gpay-checkout-title"
+        aria-labelledby="restoserve-payment-title"
         className="relative w-full max-w-lg max-h-[90vh] bg-[#FCFBFA] border border-[#141413]/10 rounded-3xl shadow-2xl p-6 sm:p-8 text-[#141413] overflow-y-auto"
       >
-        
         {/* Close Button */}
         <button
           onClick={onClose}
-          aria-label="Close Google Pay checkout modal"
+          aria-label="Close payment modal"
           className="absolute top-5 right-5 p-2 rounded-full hover:bg-[#141413]/5 text-[#696969] transition focus:outline-none focus-visible:ring-2 focus-visible:ring-[#141413]"
         >
           <X className="w-5 h-5" aria-hidden="true" />
@@ -208,25 +259,26 @@ export const MastercardPaymentModal: React.FC<PaymentModalProps> = ({
             <div className="w-14 h-14 rounded-full bg-emerald-100 border border-emerald-400 text-emerald-700 mx-auto flex items-center justify-center">
               <CheckCircle2 className="w-8 h-8" aria-hidden="true" />
             </div>
-            <h2 id="gpay-checkout-title" className="text-xl font-bold mc-headline text-[#141413]">
-              Payment Confirmed via Google Pay
+            <h2 id="restoserve-payment-title" className="text-xl font-bold mc-headline text-[#141413]">
+              Payment Confirmed
             </h2>
             <p className="text-xs text-[#696969] max-w-sm mx-auto">
-              Table {order.tableNumber} bill payment of <span className="text-[#CF4500] font-bold">₹{payableAmount.toFixed(2)}</span> has been completed.
+              Table {order.tableNumber} bill of{' '}
+              <span className="text-[#CF4500] font-bold">Rs {order.totalAmount.toFixed(2)}</span> has been fully settled.
             </p>
 
             <div className="p-4 bg-white border border-[#141413]/10 rounded-2xl max-w-md mx-auto text-left text-xs space-y-2">
               <div className="flex justify-between text-[#696969]">
-                <span>Google Pay Transaction Reference</span>
-                <span className="font-mono text-[#141413] font-bold">{gpayTxnId}</span>
+                <span>Transaction Reference</span>
+                <span className="font-mono text-[#141413] font-bold">{lastTxnId}</span>
               </div>
               <div className="flex justify-between text-[#696969]">
                 <span>Payment Distribution</span>
-                <span className="capitalize text-[#CF4500] font-bold">{paymentType.replace('_', ' ')}</span>
+                <span className="capitalize text-[#CF4500] font-bold">{paymentType.replace(/_/g, ' ')}</span>
               </div>
               <div className="flex justify-between text-[#696969]">
                 <span>Merchant VPA</span>
-                <span className="font-mono text-[#141413] font-bold">{merchantVpa}</span>
+                <span className="font-mono text-[#141413] font-bold">{MERCHANT_VPA}</span>
               </div>
             </div>
 
@@ -249,17 +301,24 @@ export const MastercardPaymentModal: React.FC<PaymentModalProps> = ({
         ) : (
           /* Payment Main Flow */
           <div className="space-y-6">
-            
             {/* Header */}
             <div>
               <div className="flex items-center gap-2 mb-1">
                 <Lock className="w-4 h-4 text-emerald-600" aria-hidden="true" />
-                <span className="text-[11px] font-bold uppercase tracking-wider text-emerald-700">Google Pay Checkout</span>
+                <span className="text-[11px] font-bold uppercase tracking-wider text-emerald-700">Secure UPI Checkout</span>
               </div>
-              <h2 id="gpay-checkout-title" className="text-xl font-bold mc-headline text-[#141413]">
+              <h2 id="restoserve-payment-title" className="text-xl font-bold mc-headline text-[#141413]">
                 Table {order.tableNumber} Payment
               </h2>
-              <p className="text-xs text-[#696969]">Total Bill Amount: <span className="font-bold text-[#CF4500]">₹{order.totalAmount.toFixed(2)}</span></p>
+              <p className="text-xs text-[#696969]">
+                Total Bill Amount: <span className="font-bold text-[#CF4500]">Rs {order.totalAmount.toFixed(2)}</span>
+                {paidAmount > 0 && (
+                  <span className="ml-2 text-emerald-700 font-bold">Paid: Rs {paidAmount.toFixed(2)}</span>
+                )}
+                {remaining < order.totalAmount && remaining > 0 && (
+                  <span className="ml-2 font-bold">Remaining: Rs {remaining.toFixed(2)}</span>
+                )}
+              </p>
             </div>
 
             {/* Step 1: Select Distribution Option */}
@@ -293,6 +352,13 @@ export const MastercardPaymentModal: React.FC<PaymentModalProps> = ({
               </div>
             </div>
 
+            {payError && (
+              <div role="alert" className="p-3 rounded-2xl bg-red-50 border border-red-200 text-red-700 text-xs flex items-center gap-2">
+                <AlertCircle className="w-4 h-4 text-red-600 shrink-0" aria-hidden="true" />
+                <span>{payError}</span>
+              </div>
+            )}
+
             {/* Split Configurations */}
             {paymentType === 'split_equal' && (
               <div className="p-4 bg-white border border-[#141413]/10 rounded-2xl space-y-3">
@@ -322,7 +388,7 @@ export const MastercardPaymentModal: React.FC<PaymentModalProps> = ({
                 <div className="p-3 bg-[#F3F0EE] rounded-xl flex items-center justify-between">
                   <div>
                     <p className="text-[11px] text-[#696969]">Equal Share Per Guest</p>
-                    <p className="text-base font-bold text-[#CF4500] font-mono">₹{equalShare.toFixed(2)}</p>
+                    <p className="text-base font-bold text-[#CF4500] font-mono">Rs {equalShare.toFixed(2)}</p>
                   </div>
                   <span className="text-[11px] text-[#696969]">{paidGuests.length} of {numGuests} settled</span>
                 </div>
@@ -334,7 +400,7 @@ export const MastercardPaymentModal: React.FC<PaymentModalProps> = ({
                       <div key={idx} className="p-2.5 bg-white border border-[#141413]/10 rounded-xl flex items-center justify-between text-xs">
                         <span className="font-bold text-[#141413]">Guest #{idx + 1}</span>
                         <div className="flex items-center gap-2">
-                          <span className="font-mono font-bold text-[#141413]">₹{equalShare.toFixed(2)}</span>
+                          <span className="font-mono font-bold text-[#141413]">Rs {equalShare.toFixed(2)}</span>
                           {isPaid ? (
                             <span className="px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 font-bold text-[10px] flex items-center gap-1">
                               <Check className="w-3 h-3" aria-hidden="true" />
@@ -342,8 +408,9 @@ export const MastercardPaymentModal: React.FC<PaymentModalProps> = ({
                             </span>
                           ) : (
                             <button
-                              onClick={() => handlePayNextGuestShare(idx)}
-                              aria-label={`Pay ₹${equalShare.toFixed(2)} share for Guest #${idx + 1}`}
+                              onClick={() => submitPayment(equalShare, idx)}
+                              disabled={isProcessing}
+                              aria-label={`Pay Rs ${equalShare.toFixed(2)} share for Guest #${idx + 1}`}
                               className="mc-btn-primary text-[10px] py-1 px-2.5 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#141413]"
                             >
                               Pay Share
@@ -367,7 +434,7 @@ export const MastercardPaymentModal: React.FC<PaymentModalProps> = ({
                       <div key={item.id} className="p-2.5 bg-[#F3F0EE] rounded-xl flex items-center justify-between text-xs">
                         <div>
                           <p className="font-bold text-[#141413]">{item.quantity}x {item.name}</p>
-                          <p className="text-[10px] text-[#CF4500] font-mono font-bold">₹{(item.price * item.quantity).toFixed(2)}</p>
+                          <p className="text-[10px] text-[#CF4500] font-mono font-bold">Rs {(item.price * item.quantity).toFixed(2)}</p>
                         </div>
                         <select
                           value={assignedIdx}
@@ -386,51 +453,77 @@ export const MastercardPaymentModal: React.FC<PaymentModalProps> = ({
                   })}
                 </div>
 
-                <div className="pt-2 border-t border-[#141413]/10 flex items-center justify-between text-xs">
-                  <span className="text-[#696969]">Guest #1 Selected Share Total:</span>
-                  <span className="font-mono font-bold text-[#CF4500]">₹{getGuestItemTotal(0).toFixed(2)}</span>
+                {/* Per-guest totals for ALL guests (incl. 10% tax) */}
+                <div className="pt-2 border-t border-[#141413]/10 grid grid-cols-2 gap-2">
+                  {Array.from({ length: 4 }).map((_, gIdx) => {
+                    const isPaid = paidGuests.includes(gIdx);
+                    return (
+                      <div key={gIdx} className="p-2.5 bg-[#F3F0EE] rounded-xl text-xs flex items-center justify-between">
+                        <div>
+                          <span className="text-[#696969]">Guest #{gIdx + 1}</span>
+                          {isPaid && <span className="ml-1 text-emerald-700 font-bold">Settled</span>}
+                        </div>
+                        <span className="font-mono font-bold text-[#CF4500]">Rs {guestItemTotals[gIdx].toFixed(2)}</span>
+                      </div>
+                    );
+                  })}
+                </div>
+
+                <div className="pt-1">
+                  <button
+                    onClick={() => submitPayment(Math.min(guestItemTotals[nextUnpaidGuestIdx] || 0, remaining), nextUnpaidGuestIdx)}
+                    disabled={isProcessing || (guestItemTotals[nextUnpaidGuestIdx] || 0) <= 0}
+                    aria-label={`Pay share for Guest #${nextUnpaidGuestIdx + 1}`}
+                    className="w-full mc-btn-primary py-3 rounded-2xl text-xs font-bold shadow-xs focus:outline-none focus-visible:ring-2 focus-visible:ring-[#141413]"
+                  >
+                    {isProcessing
+                      ? 'Processing...'
+                      : `Pay Guest #${nextUnpaidGuestIdx + 1} Share (Rs ${Math.min(guestItemTotals[nextUnpaidGuestIdx] || 0, remaining).toFixed(2)})`}
+                  </button>
                 </div>
               </div>
             )}
 
             {paymentType === 'split_custom' && (
               <div className="p-4 bg-white border border-[#141413]/10 rounded-2xl space-y-3">
-                <label htmlFor="gpay-custom-amount-input" className="block text-xs font-bold text-[#141413]">
+                <label htmlFor="custom-amount-input" className="block text-xs font-bold text-[#141413]">
                   Enter Custom Amount to Pay Now
                 </label>
                 <div className="flex items-center gap-2">
-                  <span className="text-sm font-bold text-[#141413]">₹</span>
+                  <span className="text-sm font-bold text-[#141413]">Rs</span>
                   <input
-                    id="gpay-custom-amount-input"
+                    id="custom-amount-input"
                     type="number"
                     min={1}
-                    max={order.totalAmount}
-                    value={customAmount}
+                    max={remaining}
+                    value={customAmount || ''}
                     onChange={(e) => setCustomAmount(Number(e.target.value))}
+                    placeholder={`Up to ${remaining.toFixed(2)}`}
                     className="w-full bg-[#F3F0EE] border border-[#141413]/10 rounded-xl p-2.5 text-xs font-bold font-mono focus:outline-none focus:border-[#141413] focus:ring-2 focus:ring-[#141413]"
                   />
                 </div>
-                <p className="text-[11px] text-[#696969]">Remaining Balance: ₹{Math.max(0, order.totalAmount - customAmount).toFixed(2)}</p>
+                <p className="text-[11px] text-[#696969]">
+                  Remaining Balance after this payment: Rs {Math.max(0, remaining - Math.min(customAmount || 0, remaining)).toFixed(2)}
+                </p>
               </div>
             )}
 
-            {/* REAL GOOGLE PAY QR CODE & APP DEEP LINK */}
+            {/* UPI QR Code & App Deep Link */}
             <div className="p-5 bg-white border border-[#141413]/10 rounded-2xl text-center space-y-4 shadow-2xs">
               <div className="flex items-center justify-center gap-2">
                 <Smartphone className="w-4 h-4 text-emerald-600" aria-hidden="true" />
-                <span className="text-xs font-bold text-[#141413]">Google Pay QR Code</span>
+                <span className="text-xs font-bold text-[#141413]">Scan to Pay via UPI</span>
               </div>
 
-              {/* Dynamic Genuine QR Code */}
               {qrDataUrl ? (
                 <div className="inline-block p-3 bg-white border-2 border-[#141413] rounded-2xl shadow-xs">
                   <img
                     src={qrDataUrl}
-                    alt={`Google Pay UPI QR code to pay ₹${payableAmount.toFixed(2)} to ${merchantVpa}`}
+                    alt={`UPI QR code to pay Rs ${qrAmount.toFixed(2)} to ${MERCHANT_VPA}`}
                     className="w-48 h-48 mx-auto object-contain rounded-lg"
                   />
                   <div className="mt-2 text-[11px] font-mono font-bold text-[#CF4500]">
-                    Amount: ₹{payableAmount.toFixed(2)}
+                    Amount: Rs {qrAmount.toFixed(2)}
                   </div>
                 </div>
               ) : (
@@ -439,80 +532,63 @@ export const MastercardPaymentModal: React.FC<PaymentModalProps> = ({
                 </div>
               )}
 
-              {/* Direct App Link for Mobile Browsers */}
               <div>
                 <a
                   href={upiUri}
-                  aria-label={`Open Google Pay app to pay ₹${payableAmount.toFixed(2)}`}
+                  aria-label={`Open UPI app to pay Rs ${qrAmount.toFixed(2)}`}
                   className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-emerald-50 border border-emerald-300 text-emerald-900 text-xs font-bold hover:bg-emerald-100 transition focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-600"
                 >
                   <ExternalLink className="w-3.5 h-3.5 text-emerald-700" aria-hidden="true" />
-                  <span>Open directly in Google Pay App</span>
+                  <span>Open in UPI App</span>
                 </a>
               </div>
 
-              {/* VPA Info & Customization */}
+              {/* Static Merchant VPA (read-only) */}
               <div className="max-w-xs mx-auto p-3 bg-[#F3F0EE] rounded-xl text-xs space-y-2">
+                <span className="text-[10px] font-bold text-[#696969] uppercase">Merchant UPI VPA</span>
                 <div className="flex items-center justify-between">
-                  <span className="text-[10px] font-bold text-[#696969] uppercase">Merchant UPI VPA</span>
+                  <span className="font-mono font-bold text-[#141413] text-xs">{MERCHANT_VPA}</span>
                   <button
-                    type="button"
-                    onClick={() => setIsEditingVpa(!isEditingVpa)}
-                    aria-label={isEditingVpa ? 'Save Merchant VPA' : 'Change Merchant VPA'}
-                    className="text-[10px] text-emerald-800 font-bold flex items-center gap-1 hover:underline focus:outline-none"
+                    onClick={handleCopyVpa}
+                    aria-label="Copy Merchant VPA to clipboard"
+                    className="p-1 rounded-md bg-white border border-[#141413]/10 hover:border-[#141413] text-[#141413] text-[10px] font-bold flex items-center gap-1 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#141413]"
                   >
-                    <Edit2 className="w-3 h-3" aria-hidden="true" />
-                    <span>{isEditingVpa ? 'Done' : 'Change VPA'}</span>
+                    <Copy className="w-3 h-3" aria-hidden="true" />
+                    <span>{copiedVpa ? 'Copied' : 'Copy'}</span>
                   </button>
                 </div>
-
-                {isEditingVpa ? (
-                  <div>
-                    <label htmlFor="gpay-merchant-vpa-input" className="sr-only">Merchant VPA</label>
-                    <input
-                      id="gpay-merchant-vpa-input"
-                      type="text"
-                      value={merchantVpa}
-                      onChange={(e) => setMerchantVpa(e.target.value)}
-                      placeholder="yourupi@bank"
-                      className="w-full bg-white border border-[#141413]/20 rounded-lg p-1.5 text-xs font-mono focus:outline-none focus:ring-2 focus:ring-[#141413]"
-                    />
-                  </div>
-                ) : (
-                  <div className="flex items-center justify-between">
-                    <span className="font-mono font-bold text-[#141413] text-xs">{merchantVpa}</span>
-                    <button
-                      onClick={handleCopyVpa}
-                      aria-label="Copy Merchant VPA to clipboard"
-                      className="p-1 rounded-md bg-white border border-[#141413]/10 hover:border-[#141413] text-[#141413] text-[10px] font-bold flex items-center gap-1 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#141413]"
-                    >
-                      <Copy className="w-3 h-3" aria-hidden="true" />
-                      <span>{copiedVpa ? 'Copied' : 'Copy'}</span>
-                    </button>
-                  </div>
-                )}
+                <p className="text-[10px] text-[#696969]">Static destination set by management. Demo only — no real payment.</p>
               </div>
             </div>
 
             {/* Confirmation / Mark Paid Button */}
             <button
-              onClick={handleTriggerPayment}
-              disabled={isProcessing}
-              aria-label={`Confirm payment of ₹${payableAmount.toFixed(2)} via Google Pay`}
+              onClick={() =>
+                paymentType === 'full'
+                  ? submitPayment(remaining)
+                  : submitPayment(Math.min(customAmount || 0, remaining))
+              }
+              disabled={isProcessing || (paymentType === 'split_custom' && !(customAmount > 0))}
+              aria-label={`Confirm payment of Rs ${qrAmount.toFixed(2)} via UPI`}
               className="w-full mc-btn-primary py-3.5 rounded-full text-xs font-bold shadow-md focus:outline-none focus-visible:ring-2 focus-visible:ring-[#141413]"
             >
               {isProcessing ? (
-                <span>Confirming Google Pay Payment...</span>
+                <span>Confirming Payment...</span>
               ) : (
                 <div className="flex items-center justify-center gap-2">
                   <ShieldCheck className="w-4 h-4 text-[#F79E1B]" aria-hidden="true" />
-                  <span>Confirm Google Pay Payment (₹{payableAmount.toFixed(2)})</span>
+                  <span>
+                    {paymentType === 'full'
+                      ? `Confirm Payment (Rs ${remaining.toFixed(2)})`
+                      : paymentType === 'split_custom'
+                        ? `Pay Rs ${Math.min(customAmount || 0, remaining).toFixed(2)}`
+                        : `Confirm Payment via UPI`}
+                  </span>
                 </div>
               )}
             </button>
           </div>
         )}
-
       </div>
     </div>
   );

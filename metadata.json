@@ -1,6 +1,0 @@
-{
-  "name": "RestoServe",
-  "description": "Smart Restaurant Management SaaS Platform with real-time QR ordering, split billing, kitchen KDS, inventory tracking, RBAC, and AI demand forecasting.",
-  "requestFramePermissions": [],
-  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
-}

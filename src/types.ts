@@ -56,8 +56,17 @@ export interface OrderItem {
 }
 
 export type OrderStatus = 'pending' | 'cooking' | 'ready' | 'served' | 'paid';
-export type PaymentMethod = 'mastercard' | 'upi' | 'cash' | 'apple_pay';
+export type PaymentMethod = 'mastercard' | 'upi' | 'cash' | 'card' | 'apple_pay';
 export type SplitType = 'full' | 'split_equal' | 'split_items' | 'split_custom';
+
+export interface PaymentSplit {
+  id: string;
+  amount: number;
+  method: PaymentMethod | string;
+  guestIndex: number;
+  splitType: string;
+  paidAt: string;
+}
 
 export interface SplitParticipant {
   id: string;
@@ -82,6 +91,8 @@ export interface Order {
   paymentType?: SplitType;
   splitParticipants?: SplitParticipant[];
   isPaid: boolean;
+  paidAmount?: number;
+  paymentSplits?: PaymentSplit[];
   paymentMethod?: PaymentMethod;
   customerNotes?: string;
 }
